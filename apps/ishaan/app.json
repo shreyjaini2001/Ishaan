@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Ishaan",
+    "slug": "ishaan",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "ishaan",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ishaan.community"
+    },
+    "android": { "package": "com.ishaan.community" },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Ishaan · Find your connection"
+    }
+  }
+}

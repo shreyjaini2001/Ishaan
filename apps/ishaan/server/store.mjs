@@ -1,0 +1,312 @@
+import { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { createInitialState, can, owner, relationFor, recipients, sendPing, respond, searchProfiles, pairKey } from "../src/domain.mjs";
+import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profileInput, searchInput, pagination, MANAGER_RELATIONS, LEVELS } from "./validation.mjs";
+
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const parse = (value) => JSON.parse(value);
+const SESSION_MS = 24 * 60 * 60 * 1000;
+const OTP_MS = 5 * 60 * 1000;
+const RATE_MS = 15 * 60 * 1000;
+export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
+
+/** Durable development service. Never expose this development authentication adapter publicly. */
+export class IshaanStore {
+  constructor({ dbPath = ":memory:", allowDevAuth = false, seed = false, now = () => Date.now() } = {}) {
+    this.now = now;
+    this.allowDevAuth = allowDevAuth;
+    if (allowDevAuth && process.env.NODE_ENV === "production") throw new Error("Development authentication is forbidden in production.");
+    if (dbPath !== ":memory:") mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+    this.db = new DatabaseSync(dbPath, { timeout: 5000, enableForeignKeyConstraints: true, allowExtension: false });
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    this.migrate();
+    if (seed) this.seed();
+  }
+
+  migrate() {
+    const version = this.db.prepare("PRAGMA user_version").get().user_version;
+    if (version > 1) throw new Error("Database schema is newer than this server.");
+    if (version === 1) return;
+    this.db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL, verification_mode TEXT NOT NULL CHECK(verification_mode = 'development'), candidate_id TEXT UNIQUE REFERENCES profiles(id)) STRICT;
+      CREATE TABLE profiles (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE REFERENCES accounts(id), status TEXT NOT NULL CHECK(status IN ('active','paused','closed')), data TEXT NOT NULL CHECK(json_valid(data)), updated_at INTEGER NOT NULL) STRICT;
+      CREATE TABLE grants (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), candidate_id TEXT NOT NULL REFERENCES profiles(id), relation TEXT NOT NULL, relation_details TEXT NOT NULL DEFAULT '', level TEXT NOT NULL CHECK(level IN ('reader','restricted','full')), status TEXT NOT NULL CHECK(status IN ('pending','approved','declined','revoked')), UNIQUE(account_id,candidate_id)) STRICT;
+      CREATE TABLE otp_challenges (id TEXT PRIMARY KEY, phone TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed IN (0,1))) STRICT;
+      CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), expires_at INTEGER NOT NULL) STRICT;
+      CREATE TABLE rate_limits (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL) STRICT;
+      CREATE TABLE counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
+      INSERT INTO counters(name,value) VALUES ('candidate',1000);
+      CREATE TABLE pings (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL REFERENCES accounts(id), recipient_id TEXT NOT NULL REFERENCES accounts(id), from_candidate_id TEXT NOT NULL REFERENCES profiles(id), to_candidate_id TEXT NOT NULL REFERENCES profiles(id), data TEXT NOT NULL CHECK(json_valid(data)), created_at INTEGER NOT NULL, CHECK(from_candidate_id != to_candidate_id)) STRICT;
+      CREATE INDEX pings_pair_side ON pings(from_candidate_id,to_candidate_id);
+      CREATE TABLE ping_audience (ping_id TEXT NOT NULL REFERENCES pings(id), account_id TEXT NOT NULL REFERENCES accounts(id), PRIMARY KEY(ping_id,account_id)) STRICT;
+      CREATE INDEX audience_by_account ON ping_audience(account_id,ping_id);
+      CREATE TABLE ping_responses (ping_id TEXT PRIMARY KEY REFERENCES pings(id), data TEXT NOT NULL CHECK(json_valid(data))) STRICT;
+      CREATE TABLE pair_blocks (pair_key TEXT PRIMARY KEY) STRICT;
+      CREATE TABLE pair_quotas (from_candidate_id TEXT NOT NULL REFERENCES profiles(id), to_candidate_id TEXT NOT NULL REFERENCES profiles(id), used INTEGER NOT NULL CHECK(used BETWEEN 1 AND 3), PRIMARY KEY(from_candidate_id,to_candidate_id)) STRICT;
+      CREATE TABLE idempotency (actor_id TEXT NOT NULL REFERENCES accounts(id), request_key TEXT NOT NULL, operation TEXT NOT NULL, fingerprint TEXT NOT NULL, response TEXT NOT NULL CHECK(json_valid(response)), PRIMARY KEY(actor_id,request_key)) STRICT;
+      PRAGMA user_version = 1;
+      COMMIT;
+    `);
+  }
+
+  close() { this.db.close(); }
+  transaction(fn) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try { const result = fn(); this.db.exec("COMMIT"); return result; }
+    catch (error) { this.db.exec("ROLLBACK"); throw error; }
+  }
+  seed() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT count(*) AS n FROM accounts").get().n) return;
+      const state = createInitialState();
+      for (const { id, phone } of DEMO_MEMBERS) {
+        const account = state.accounts.find((a) => a.id === id);
+        this.db.prepare("INSERT INTO accounts(id,name,phone,verified_at,verification_mode) VALUES (?,?,?,?,?)").run(id, account.name, phone, this.now(), "development");
+      }
+      for (const profile of state.profiles) {
+        const account = state.accounts.find((a) => a.candidateId === profile.id);
+        // Published fictional contacts are deliberately separate from sign-in numbers.
+        const contacts = profile.contacts.map(({ accountId, ...contact }, i) => ({ ...contact, whatsapp: false, preferred: i === 0 }));
+        const data = { ...profile, contacts, demoOnly: true };
+        this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(profile.id, account.id, profile.status, JSON.stringify(data), this.now());
+        this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(profile.id, account.id);
+      }
+      for (const g of state.grants) this.db.prepare("INSERT INTO grants(id,account_id,candidate_id,relation,level,status) VALUES (?,?,?,?,?,?)").run(g.id, g.accountId, g.candidateId, g.relation, g.level, g.status);
+      this.db.prepare("UPDATE counters SET value=1007 WHERE name='candidate'").run();
+    });
+  }
+
+  assertDev() { if (!this.allowDevAuth || process.env.NODE_ENV === "production") fail(404, "not_found"); }
+  rate(key, maximum) {
+    const now = this.now();
+    const row = this.db.prepare("SELECT * FROM rate_limits WHERE key=?").get(key);
+    if (row && row.window_start + RATE_MS > now && row.count >= maximum) fail(429, "rate_limited");
+    if (!row || row.window_start + RATE_MS <= now) this.db.prepare("INSERT INTO rate_limits VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,count=1").run(key, now);
+    else this.db.prepare("UPDATE rate_limits SET count=count+1 WHERE key=?").run(key);
+  }
+  requestOtp(input, ip = "local") {
+    this.assertDev();
+    object(input, ["phone"]);
+    const phone = normalizePhone(input.phone);
+    return this.transaction(() => {
+      this.rate(`otp:phone:${digest(phone)}`, 5);
+      this.rate(`otp:ip:${ip}`, 30);
+      const id = randomUUID(), code = String(randomInt(100000, 1000000)), expiresAt = this.now() + OTP_MS;
+      this.db.prepare("DELETE FROM otp_challenges WHERE expires_at < ?").run(this.now() - RATE_MS);
+      this.db.prepare("UPDATE otp_challenges SET consumed=1 WHERE phone=?").run(phone);
+      this.db.prepare("INSERT INTO otp_challenges(id,phone,code_hash,expires_at) VALUES (?,?,?,?)").run(id, phone, digest(`${id}:${code}`), expiresAt);
+      return { challengeId: id, devCode: code, expiresAt, verificationMode: "development", delivery: "returned-locally-no-sms" };
+    });
+  }
+  verifyOtp(input, ip = "local") {
+    this.assertDev();
+    object(input, ["challengeId", "code", "name"]);
+    const challengeId = text(input.challengeId, "challengeId", { required: true, max: 80 });
+    const code = text(input.code, "code", { required: true, max: 12 });
+    const name = text(input.name, "name", { required: true });
+    // Commit failed attempts/rate counters too; throwing within a transaction would undo them.
+    const result = this.transaction(() => {
+      this.rate(`verify:ip:${ip}`, 60);
+      const challenge = this.db.prepare("SELECT * FROM otp_challenges WHERE id=?").get(challengeId);
+      if (!challenge || challenge.consumed || challenge.expires_at <= this.now() || challenge.attempts >= 5) return { error: "invalid_or_expired_code" };
+      this.db.prepare("UPDATE otp_challenges SET attempts=attempts+1 WHERE id=?").run(challengeId);
+      const expected = Buffer.from(challenge.code_hash, "hex"), actual = Buffer.from(digest(`${challengeId}:${code}`), "hex");
+      if (!timingSafeEqual(expected, actual)) return { error: "invalid_or_expired_code" };
+      this.db.prepare("UPDATE otp_challenges SET consumed=1 WHERE id=?").run(challengeId);
+      let account = this.db.prepare("SELECT * FROM accounts WHERE phone=?").get(challenge.phone);
+      if (!account) {
+        const id = randomUUID();
+        this.db.prepare("INSERT INTO accounts(id,name,phone,verified_at,verification_mode) VALUES (?,?,?,?,?)").run(id, name, challenge.phone, this.now(), "development");
+        account = this.db.prepare("SELECT * FROM accounts WHERE id=?").get(id);
+      }
+      const token = randomBytes(32).toString("hex"), expiresAt = this.now() + SESSION_MS;
+      this.db.prepare("DELETE FROM sessions WHERE expires_at<=?").run(this.now());
+      this.db.prepare("INSERT INTO sessions VALUES (?,?,?)").run(digest(token), account.id, expiresAt);
+      return { token, expiresAt, account: this.accountProjection(account) };
+    });
+    if (result.error) fail(401, result.error);
+    return result;
+  }
+  authenticate(token) {
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) fail(401, "authentication_required");
+    const row = this.db.prepare("SELECT a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?").get(digest(token), this.now());
+    if (!row) fail(401, "authentication_required");
+    return row.id;
+  }
+  logout(token) { this.db.prepare("DELETE FROM sessions WHERE token_hash=?").run(digest(token)); return { ok: true }; }
+  accountProjection(row) { return { id: row.id, name: row.name, candidateId: row.candidate_id ?? null, phoneVerified: true, verificationMode: "development" }; }
+  account(actorId) {
+    const row = this.db.prepare("SELECT * FROM accounts WHERE id=?").get(actorId);
+    if (!row) fail(401, "authentication_required");
+    return row;
+  }
+  state(actorId, candidateId) {
+    // Internal only. Never serialize this state through HTTP.
+    return {
+      activeAccountId: actorId, representedCandidateId: candidateId,
+      accounts: this.db.prepare("SELECT id,name,candidate_id AS candidateId FROM accounts").all(),
+      profiles: this.db.prepare("SELECT data FROM profiles").all().map((row) => parse(row.data)),
+      grants: this.db.prepare("SELECT id,account_id AS accountId,candidate_id AS candidateId,relation,relation_details AS relationDetails,level,status FROM grants").all(),
+      pings: this.db.prepare("SELECT data FROM pings").all().map((row) => parse(row.data)),
+      blockedPairs: this.db.prepare("SELECT pair_key FROM pair_blocks").all().map((row) => row.pair_key),
+      responses: [],
+    };
+  }
+  isMember(actorId) {
+    const account = this.account(actorId);
+    return !!account.candidate_id || !!this.db.prepare("SELECT 1 AS ok FROM grants WHERE account_id=? AND status='approved'").get(actorId);
+  }
+  requireMember(actorId) { if (!this.isMember(actorId)) fail(403, "candidate_or_approved_link_required"); }
+  me(actorId) {
+    const account = this.account(actorId);
+    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", grants: this.listGrants(actorId).items };
+  }
+  publicProfile(data) {
+    // Pick known profile fields rather than ever returning account/auth records or arbitrary JSON.
+    const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
+    return Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+  }
+  listProfiles(actorId, query = {}) {
+    this.requireMember(actorId);
+    const { filters, q, limit, offset } = searchInput(query), state = this.state(actorId);
+    const profiles = searchProfiles(state, filters, q);
+    return { items: profiles.slice(offset, offset + limit).map((p) => this.publicProfile(p)), total: profiles.length, limit, offset };
+  }
+  getProfile(actorId, id) {
+    this.requireMember(actorId);
+    const state = this.state(actorId, id), profile = state.profiles.find((p) => p.id === id);
+    const linked = owner(state, id)?.id === actorId || state.grants.some((g) => g.accountId === actorId && g.candidateId === id && g.status === "approved");
+    if (!profile || (profile.status !== "active" && !linked)) fail(404, "not_found");
+    return { profile: this.publicProfile(profile), recipients: profile.status === "active" ? recipients(state, id).map((a) => ({ id: a.id, name: a.name, candidateId: id, candidateName: profile.name, relation: relationFor(state, a.id, id) })) : [] };
+  }
+  idempotent(actorId, key, operation, input, fn) {
+    requestKey(key);
+    // Canonicalize recursively so nested profile changes participate in retry identity.
+    const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v;
+    const fingerprint = digest(JSON.stringify(sort(input)));
+    const existing = this.db.prepare("SELECT * FROM idempotency WHERE actor_id=? AND request_key=?").get(actorId, key);
+    if (existing) {
+      if (existing.operation !== operation || existing.fingerprint !== fingerprint) fail(409, "idempotency_conflict");
+      return parse(existing.response);
+    }
+    const result = fn();
+    this.db.prepare("INSERT INTO idempotency VALUES (?,?,?,?,?)").run(actorId, key, operation, fingerprint, JSON.stringify(result));
+    return result;
+  }
+  createProfile(actorId, input, key) {
+    this.account(actorId);
+    return this.transaction(() => this.idempotent(actorId, key, "createProfile", input, () => {
+      if (this.account(actorId).candidate_id) fail(409, "candidate_already_exists");
+      const data = profileInput(input, null, new Date(this.now()));
+      const number = this.db.prepare("UPDATE counters SET value=value+1 WHERE name='candidate' RETURNING value").get().value;
+      const id = `ISH-${number}`, now = this.now();
+      const profile = { ...data, id, demoOnly: true, updatedAt: new Date(now).toISOString().slice(0, 10) };
+      this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(id, actorId, data.status, JSON.stringify(profile), now);
+      this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(id, actorId);
+      return { profile: this.publicProfile(profile) };
+    }));
+  }
+  updateProfile(actorId, id, input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail(400, "invalid_body");
+    return this.transaction(() => {
+      const state = this.state(actorId, id);
+      if (!can(state, "edit", actorId, id)) fail(403, "permission");
+      if (input.status !== undefined && owner(state, id)?.id !== actorId) fail(403, "candidate_only_status_change");
+      const old = state.profiles.find((p) => p.id === id);
+      const profile = { ...old, ...profileInput(input, old, new Date(this.now())), id, updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
+      this.db.prepare("UPDATE profiles SET status=?,data=?,updated_at=? WHERE id=?").run(profile.status, JSON.stringify(profile), this.now(), id);
+      return { profile: this.publicProfile(profile) };
+    });
+  }
+  listGrants(actorId) {
+    this.account(actorId);
+    const items = this.db.prepare("SELECT g.id,g.account_id AS accountId,a.name AS memberName,g.candidate_id AS candidateId,g.relation,g.relation_details AS relationDetails,g.level,g.status FROM grants g JOIN accounts a ON a.id=g.account_id JOIN profiles p ON p.id=g.candidate_id WHERE g.account_id=? OR p.owner_id=? ORDER BY g.id").all(actorId, actorId);
+    return { items };
+  }
+  requestManager(actorId, candidateId, input) {
+    object(input, ["relation", "relationDetails", "level"]);
+    const relation = oneOf(input.relation, MANAGER_RELATIONS, "relation"), level = oneOf(input.level, LEVELS, "level");
+    const relationDetails = text(input.relationDetails, "relationDetails", { required: relation === "relative" });
+    this.account(actorId);
+    return this.transaction(() => {
+      const profile = this.db.prepare("SELECT * FROM profiles WHERE id=?").get(candidateId);
+      if (!profile || profile.status === "closed") fail(404, "not_found");
+      if (profile.owner_id === actorId) fail(400, "cannot_manage_self");
+      const existing = this.db.prepare("SELECT * FROM grants WHERE account_id=? AND candidate_id=?").get(actorId, candidateId);
+      if (existing && ["approved", "pending"].includes(existing.status)) {
+        if (existing.relation !== relation || existing.level !== level || existing.relation_details !== relationDetails) fail(409, "grant_already_exists");
+        return { grant: this.listGrants(actorId).items.find((g) => g.id === existing.id) };
+      }
+      const id = existing?.id ?? randomUUID();
+      this.db.prepare("INSERT INTO grants VALUES (?,?,?,?,?,?,?) ON CONFLICT(account_id,candidate_id) DO UPDATE SET relation=excluded.relation,relation_details=excluded.relation_details,level=excluded.level,status='pending'").run(id, actorId, candidateId, relation, relationDetails, level, "pending");
+      return { grant: this.listGrants(actorId).items.find((g) => g.id === id) };
+    });
+  }
+  decideGrant(actorId, id, input) {
+    object(input, ["level", "status"]);
+    const status = oneOf(input.status, ["approved", "declined", "revoked"], "status"), level = oneOf(input.level, LEVELS, "level");
+    return this.transaction(() => {
+      const row = this.db.prepare("SELECT g.*,p.owner_id FROM grants g JOIN profiles p ON p.id=g.candidate_id WHERE g.id=?").get(id);
+      if (!row || row.owner_id !== actorId) fail(403, "permission");
+      this.db.prepare("UPDATE grants SET level=?,status=? WHERE id=?").run(level, status, id);
+      return { grant: this.listGrants(actorId).items.find((g) => g.id === id) };
+    });
+  }
+  send(actorId, input, headerKey) {
+    object(input, ["fromCandidateId", "toCandidateId", "recipientId", "templateId", "requestId"]);
+    for (const key of ["fromCandidateId", "toCandidateId", "recipientId", "templateId"]) text(input[key], key, { required: true });
+    const key = requestKey(headerKey ?? input.requestId);
+    if (input.requestId && headerKey && input.requestId !== headerKey) fail(400, "idempotency_key_mismatch");
+    return this.transaction(() => {
+      const state = this.state(actorId, input.fromCandidateId);
+      if (!can(state, "send", actorId, input.fromCandidateId)) fail(403, "permission");
+      return this.idempotent(actorId, key, "sendPing", { ...input, requestId: key }, () => {
+        let next;
+        try { next = sendPing(state, { ...input, requestId: randomUUID(), now: new Date(this.now()).toISOString() }); }
+        catch (error) { fail(["permission", "recipient"].includes(error.message) ? 403 : 409, error.message); }
+        const ping = next.pings.at(-1);
+        if (input.templateId === "contact") ping.contact = state.profiles.find((p) => p.id === input.fromCandidateId).contacts.find((c) => c.preferred) ?? null;
+        // The CHECK constraint is a second guard even when two server processes write the same database.
+        const used = this.db.prepare("SELECT used FROM pair_quotas WHERE from_candidate_id=? AND to_candidate_id=?").get(input.fromCandidateId, input.toCandidateId)?.used ?? 0;
+        if (used >= 3) fail(409, "quota");
+        this.db.prepare("INSERT INTO pair_quotas VALUES (?,?,1) ON CONFLICT(from_candidate_id,to_candidate_id) DO UPDATE SET used=used+1").run(input.fromCandidateId, input.toCandidateId);
+        this.db.prepare("INSERT INTO pings VALUES (?,?,?,?,?,?,?)").run(ping.id, actorId, ping.recipientId, ping.fromCandidateId, ping.toCandidateId, JSON.stringify(ping), this.now());
+        for (const accountId of ping.audience) this.db.prepare("INSERT INTO ping_audience VALUES (?,?)").run(ping.id, accountId);
+        return { ping: this.pingProjection(ping), remaining: 2 - used };
+      });
+    });
+  }
+  pingProjection(ping) {
+    const { requestId, ...safe } = ping;
+    return { ...safe, audience: ping.audience.map((id) => {
+      const row = this.db.prepare("SELECT id,name FROM accounts WHERE id=?").get(id);
+      return { id: row.id, name: row.name };
+    }) };
+  }
+  listPings(actorId, query = {}) {
+    this.account(actorId);
+    object(query, ["limit", "offset"]);
+    const { limit, offset } = pagination(query);
+    const rows = this.db.prepare("SELECT p.data,r.data AS response FROM pings p JOIN ping_audience a ON a.ping_id=p.id LEFT JOIN ping_responses r ON r.ping_id=p.id WHERE a.account_id=? ORDER BY p.created_at DESC,p.id LIMIT ? OFFSET ?").all(actorId, limit, offset);
+    return { items: rows.map((row) => ({ ...this.pingProjection(parse(row.data)), response: row.response ? parse(row.response) : null })), limit, offset };
+  }
+  respond(actorId, id, input) {
+    object(input, ["response"]);
+    oneOf(input.response, ["interested", "later", "declined"], "response");
+    return this.transaction(() => {
+      const state = this.state(actorId), ping = state.pings.find((p) => p.id === id);
+      if (!ping || !ping.audience.includes(actorId)) fail(404, "not_found");
+      if (!can(state, "send", actorId, ping.toCandidateId)) fail(403, "permission");
+      let result;
+      try { result = respond(state, id, input.response); }
+      catch { fail(403, "permission"); }
+      const response = { ...result.responses[0], createdAt: new Date(this.now()).toISOString() };
+      this.db.prepare("INSERT INTO ping_responses VALUES (?,?) ON CONFLICT(ping_id) DO UPDATE SET data=excluded.data").run(id, JSON.stringify(response));
+      if (input.response === "declined") this.db.prepare("INSERT OR IGNORE INTO pair_blocks VALUES (?)").run(pairKey(ping.fromCandidateId, ping.toCandidateId));
+      return { response };
+    });
+  }
+}

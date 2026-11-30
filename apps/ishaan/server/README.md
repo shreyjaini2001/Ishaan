@@ -1,0 +1,80 @@
+# Ishaan development API
+
+This phase adds durable local storage and a server authorization boundary beside the existing Expo demo. It is a separate, runnable foundation; the deployed website still uses its labeled local demo. This server does not send SMS, verify real ownership of a phone, deliver notifications, or run in production. Use fictional information only.
+
+## Run and test
+
+From `apps/ishaan`, with Node 24.14 or newer:
+
+```powershell
+node server/index.mjs --dev-auth --seed
+node --test --test-isolation=none server/*.test.mjs
+```
+
+The API binds `127.0.0.1:8787`. Set `ISHAAN_API_PORT` to another local port if necessary. `--dev-auth` explicitly enables local OTP simulation; omitting it disables login endpoints. `--seed` initializes fictional members only when the accounts table is empty. It never resets existing records. Data lives in ignored `server/data/ishaan.sqlite`, with SQLite WAL companion files. Stop the API before manually backing up or replacing its database. No database or authentication artifacts belong in a source commit.
+
+Node's built-in SQLite API is experimental in the installed Node 24.14 runtime; this foundation adds no database package dependency. The SQL statements use parameters, foreign keys, schema versioning, WAL, and full durability. This synchronous SQLite design is intended for local development and small-scale verification, not a claim of production capacity. See [Node 24.14 SQLite documentation](https://nodejs.org/download/release/v24.14.0/docs/api/sqlite.html) for the versioned API.
+
+## Fictional sign-ins
+
+| Member | Development phone | Role |
+| --- | --- | --- |
+| Aarav | +19995550101 | Candidate ISH-1001 |
+| Ananya | +19995550102 | Candidate ISH-1002 |
+| Kavya | +19995550103 | Candidate ISH-1003 |
+| Rhea | +19995550104 | Candidate ISH-1004 |
+| Nisha | +19995550105 | Candidate ISH-1005 |
+| Dev | +19995550106 | Candidate ISH-1006 |
+| Mihir | +19995550107 | Candidate ISH-1007 |
+| Suresh | +19995550108 | Aarav's approved full manager |
+| Rekha | +19995550109 | Aarav's approved reader |
+| Neeta | +19995550110 | Ananya's approved full manager |
+
+These synthetic sign-in numbers are distinct from published fictional profile contacts. A new synthetic number creates a setup-only account after local verification. It cannot browse published profiles until it owns a candidate or receives an approved candidate link. Visitor eligibility remains a product decision.
+
+## Authentication boundary
+
+1. `POST /api/dev/otp/request` with `{ "phone": "+19995550101" }` returns `{ challengeId, devCode, expiresAt, verificationMode, delivery }`. The code is shown only because this is an explicitly enabled local adapter; no SMS is sent.
+2. `POST /api/dev/otp/verify` with `{ "challengeId": "...", "code": "...", "name": "Fictional member" }` returns `{ token, expiresAt, account }`. Existing account names are not changed by login.
+3. Send `Authorization: Bearer <token>` for all other API calls. Keep the token in memory in the client. There is no actor selector or send-as-candidate parameter.
+4. `POST /api/auth/logout` with `{}` revokes the current session. `GET /api/me` returns only the signed-in account projection, membership state, and grants that this person can inspect.
+
+Phone input must include its country prefix, is normalized before lookup/rate limiting, and is stored separately from profile contacts. Published contacts never establish account identity. The OTP expires after five minutes, is consumed once, and is stored only as a challenge-specific SHA-256 hash. Five unsuccessful attempts lock that challenge. New requests invalidate older challenges for that phone. Request limits are five per phone and 30 per socket IP every 15 minutes; verification attempts are limited to 60 per socket IP every 15 minutes. Counters persist across restarts. A session expires after 24 hours and is stored only as a hash of an unpredictable 256-bit bearer token. Sign-in contact details are absent from member/profile responses.
+
+The server refuses startup in `NODE_ENV=production`, only exposes a loopback listener, rejects non-loopback peers and unrecognized Host headers, and allows only explicitly configured loopback CORS origins. All mutation requests require `application/json`. Default browser origins are localhost/127.0.0.1 at ports 8081 and 3717. There are no credential cookies. Responses use `Cache-Control: no-store`; errors do not echo input bodies, SQL, tokens, or paths. These are development protections, not a substitute for a real authentication provider.
+
+## API contract
+
+All mutations accept JSON objects; unknown actor, ownership, verification, or privilege fields are rejected. Errors use `{ "error": { "code": "...", "fields": ["optional field names"] } }`. IDs are opaque to clients. Do not derive an account ID from an Ishaan ID.
+
+| Method and route | Input / result |
+| --- | --- |
+| `GET /api/health` | Public local readiness and explicit development-auth status |
+| `GET /api/me` | `{ account, membership, grants }` |
+| `GET /api/profiles` | Query `q`, gender, city, family, marital, work, education, minAge/maxAge, minHeight/maxHeight, limit/offset; returns `{ items, total, limit, offset }` |
+| `GET /api/profiles/:id` | `{ profile, recipients }`; unpublished profiles visible only to their candidate/approved managers |
+| `POST /api/profiles` | Validated profile; required `Idempotency-Key` header; returns `{ profile }` with permanent server ID |
+| `PATCH /api/profiles/:id` | Partial validated public fields; candidate or approved full manager; status changes candidate-only |
+| `GET /api/grants` | `{ items }`; only applicant's own grants or grants for candidate's own profile |
+| `POST /api/profiles/:id/manager-requests` | `{ relation, level, relationDetails? }`; only authenticated applicant; returns pending `{ grant }` |
+| `POST /api/grants/:id/decision` | `{ status: approved/declined/revoked, level: reader/restricted/full }`; candidate owner only |
+| `POST /api/pings` | `{ fromCandidateId, toCandidateId, recipientId, templateId, requestId }`; returns `{ ping, remaining }` |
+| `GET /api/pings` | `{ items, limit, offset }`; server-filters by stored audience before pagination |
+| `POST /api/pings/:id/response` | `{ response: interested/later/declined }`; selected recipient or receiver candidate; returns `{ response }` |
+| `POST /api/auth/logout` | `{}`; revokes bearer session |
+
+Profile input requires name, adult DOB (`YYYY-MM-DD`), gender (`female`/`male`), marital (`never`/`divorced`/`widowed`), city, education, work type, and at least one explicit published contact. Contacts have name, precise relation, country-prefixed phone with 10–15 digits, WhatsApp boolean, and preferred boolean; exactly one is preferred. Devanagari digits are normalized; a country is never guessed. An account link cannot be created through contact fields. Authentication phone is never copied into a published contact. Heights are centimetres (100–230) or `null`. The client converts feet/inches before submitting. Photos/files remain a later controlled-storage integration; this API currently uses fictional portrait variants 0–5.
+
+Optional fields include work city, parents' names, four parivaar branches, surname, about, former WhatsApp ID, sibling summary counts, reviewed children details, and `{ code, eventName, year }` event ID. Event and WhatsApp IDs remain strings and preserve leading zeros. Unknown sibling/child counts are `null`, distinct from zero. Withheld child details are cleared. Complexion and weight fields are not accepted. Community spelling resolves through the existing Porwad alias helper. Catalogue review is still pending.
+
+New profiles default to paused, and the candidate can explicitly choose active after review. The account must first complete local verification; create never accepts a client `verified` flag. A candidate may have one profile. Parent-assisted drafts remain client-side until the candidate signs in and submits; a helper later requests a grant from their own session. Only the candidate can approve, increase, or revoke access. A published name/number in a biodata does not authorize management.
+
+The three template IDs are `interest`, `call`, and `contact`. Contact uses the explicitly preferred published contact. Recipient options come from candidate ownership and approved restricted/full grants. Actual sender names and relationship snapshots are generated by the server; clients cannot choose them. Candidate-to-candidate pings are visible only to those candidates. Pings involving representatives are visible to those representatives and the two candidates, without opening them to other managers. Revocation prevents future delegated activity but preserves the participant's own historical exchanges.
+
+Each pair has a separate three-ping allowance per originating candidate. One SQLite `BEGIN IMMEDIATE` transaction covers grant checks, request deduplication, quota increment, ping, and audience insertion. Unique actor/request keys plus a quota table with a `used <= 3` constraint protect retries and multiple database connections. Idempotency keys are 8–128 ASCII letters, digits, underscores, or hyphens. Reusing a key with a different payload returns 409. Identical retries return the original result. A `requestId` in the body and `Idempotency-Key` header must match if both are supplied. Responses do not consume pings; declining closes the pair for further pings. There is no automatic reset, free-text messaging, or counterparty-wide private inbox export.
+
+## Verification and remaining work
+
+`backend.test.mjs` exercises real HTTP calls, simultaneous quota submissions, two independently running worker connections contending for the same quota, persistent retries across database connections, stable IDs, grant approval/revocation, audience privacy, OTP expiry/attempt limits, and restart persistence. `security.test.mjs` is maintained by the independent reviewer and adds adversarial checks. Tests use temporary databases and synthetic contacts.
+
+Production integration still needs a provider-owned SMS challenge adapter, optional verified email/Google flows, secure recovery, HTTPS and deployment origin policy, abuse monitoring, durable encrypted backup/key handling, controlled photos/PDFs, migrations for future versions, relationship persistence, event audit records, and operational/load testing. Provider verification must produce a trusted verified identity inside the service; never accept a client `verified`, `accountId`, or `activeAccountId` field as proof. Replace the development challenge delivery boundary before enabling any remotely reachable deployment. The synchronous full-state read used to reuse prototype domain rules should be replaced by targeted repository queries before scaling. Database contents are local plaintext protected by the current machine's filesystem, so do not collect real community information in this development service.
