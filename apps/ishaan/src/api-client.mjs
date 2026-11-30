@@ -1,5 +1,5 @@
 /** Explicit API adapter for the separately runnable local development service.
- * The demo UI does not automatically connect or upload local state.
+ * Connected mode never imports the demo's local state.
  * Session tokens remain in this client's memory and are never persisted.
  */
 export class IshaanApiError extends Error {
@@ -36,9 +36,16 @@ export function createApiClient({
 
   async function request(
     path,
-    { method = "GET", body, idempotencyKey, authenticated = true } = {},
+    {
+      method = "GET",
+      body,
+      idempotencyKey,
+      authenticated = true,
+      sessionCheck = true,
+    } = {},
   ) {
     const sentToken = authenticated ? token : null;
+    const generation = authGeneration;
     if (authenticated && !sentToken)
       throw new IshaanApiError(401, "authentication_required");
     const controller = new AbortController();
@@ -48,6 +55,7 @@ export function createApiClient({
         method,
         credentials: "omit",
         cache: "no-store",
+        redirect: "error",
         signal: controller.signal,
         headers: {
           Accept: "application/json",
@@ -57,20 +65,46 @@ export function createApiClient({
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      const payload = response.status === 204 ? {} : await response.json();
+      let payload;
+      try {
+        payload = response.status === 204 ? {} : await response.json();
+      } catch {
+        throw new IshaanApiError(502, "invalid_response");
+      }
+      if (
+        authenticated &&
+        sessionCheck &&
+        (generation !== authGeneration || token !== sentToken)
+      )
+        throw new IshaanApiError(409, "authentication_superseded");
       if (!response.ok) {
         if (response.status === 401 && sentToken && token === sentToken)
           token = null;
+        const code = payload?.error?.code ?? payload?.error ?? payload?.code;
+        const fields = payload?.error?.fields ?? payload?.fields;
         throw new IshaanApiError(
           response.status,
-          payload.error?.code ??
-            payload.error ??
-            payload.code ??
-            "request_failed",
-          payload.error?.fields ?? payload.fields ?? [],
+          typeof code === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(code)
+            ? code
+            : "request_failed",
+          Array.isArray(fields)
+            ? fields
+                .filter(
+                  (field) =>
+                    typeof field === "string" &&
+                    /^[a-zA-Z][a-zA-Z0-9_.]{0,79}$/.test(field),
+                )
+                .slice(0, 20)
+            : [],
         );
       }
       return payload;
+    } catch (error) {
+      if (error instanceof IshaanApiError) throw error;
+      throw new IshaanApiError(
+        0,
+        controller.signal.aborted ? "timeout" : "network_error",
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -85,7 +119,11 @@ export function createApiClient({
     logout: () => {
       authGeneration++;
       const pending = token
-        ? request("/auth/logout", { method: "POST", body: {} })
+        ? request("/auth/logout", {
+            method: "POST",
+            body: {},
+            sessionCheck: false,
+          })
         : Promise.resolve({});
       token = null;
       return pending;
@@ -113,6 +151,7 @@ export function createApiClient({
       return result;
     },
     me: () => request("/me"),
+    health: () => request("/health", { authenticated: false }),
     listProfiles: (filters = {}) =>
       request(
         `/profiles?${new URLSearchParams(
@@ -122,6 +161,13 @@ export function createApiClient({
         )}`,
       ),
     getProfile: (id) => request(`/profiles/${key(id)}`),
+    interestContext: (id, fromCandidateId) =>
+      request(
+        `/profiles/${key(id)}/interest-context?fromCandidateId=${key(fromCandidateId)}`,
+      ),
+    listSaved: () => request("/saved"),
+    setSaved: (id, saved) =>
+      request(`/saved/${key(id)}`, { method: "POST", body: { saved } }),
     createProfile: (profile, requestId) =>
       request("/profiles", {
         method: "POST",
@@ -142,7 +188,10 @@ export function createApiClient({
         body: decision,
       }),
     sendPing: (ping) => request("/pings", { method: "POST", body: ping }),
-    listPings: () => request("/pings"),
+    listPings: ({ limit = 50, offset = 0 } = {}) =>
+      request(
+        `/pings?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`,
+      ),
     respondPing: (id, response) =>
       request(`/pings/${key(id)}/response`, {
         method: "POST",

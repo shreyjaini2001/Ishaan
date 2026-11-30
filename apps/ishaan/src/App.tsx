@@ -69,7 +69,9 @@ const routes = [
   ["profiles", "user"],
 ];
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-export default function App() {
+export default function App({
+  onConnect,
+}: { onConnect?: (language: string) => void } = {}) {
   const [state, setState] = useState<any>(createInitialState),
     [ready, setReady] = useState(false),
     [storageError, setStorageError] = useState(false);
@@ -1564,6 +1566,13 @@ export default function App() {
                     />
                     <Txt style={ui.h3}>{t("preview")}</Txt>
                     <Txt style={ui.body}>{t("previewDetail")}</Txt>
+                    {onConnect && (
+                      <Button variant="outline" onPress={() => onConnect(lang)}>
+                        {lang === "hi"
+                          ? "स्थानीय सेवा से जुड़ें"
+                          : "Connect to local service"}
+                      </Button>
+                    )}
                     <Button variant="outline" onPress={() => setSwitcher(true)}>
                       {t("switchAccount")}
                     </Button>

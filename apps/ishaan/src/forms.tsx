@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View, Pressable, useWindowDimensions } from "react-native";
 import { C, ui, Txt, Field, Select, Button, Pill, Portrait, Check } from "./ui";
 import { tr, relationshipLabel } from "./i18n";
+import { connectedTr } from "./connected-i18n";
 import { families, cities, validateDraft } from "./domain.mjs";
 import { pickBiodata, pickPhotos } from "./media";
 import {
@@ -61,9 +62,13 @@ export function ProfileForm({
   onDraft,
   editing = false,
   canEditIdentity = true,
+  serviceMode = false,
+  saving = false,
+  submitLabel,
   notify,
 }: any) {
-  const t = (key: string) => tr(lang, key);
+  const t = (key: string) =>
+    serviceMode ? connectedTr(lang, key) : tr(lang, key);
   const [draft, setDraft] = useState<any>(() =>
     initial
       ? {
@@ -127,7 +132,7 @@ export function ProfileForm({
       problems = [
         ...new Set([
           ...validateDraft(draft, {
-            skipVerification: editing && !canEditIdentity,
+            skipVerification: serviceMode || (editing && !canEditIdentity),
           }),
           ...validateAdditionalProfileFields(draft),
         ]),
@@ -137,7 +142,8 @@ export function ProfileForm({
     }
     setErrors(problems);
     if (problems.length) return;
-    onSave({ ...draft, ...normalizeAdditionalProfileFields(draft) });
+    if (!saving)
+      onSave({ ...draft, ...normalizeAdditionalProfileFields(draft) });
   };
   const setImperialValue = (key: string, value: string) => {
     const next = { ...imperial, [key]: value };
@@ -198,7 +204,9 @@ export function ProfileForm({
         ))}
       </View>
       <View style={{ backgroundColor: C.soft, borderRadius: 12, padding: 14 }}>
-        <Txt style={ui.small}>{t("previewDetail")}</Txt>
+        <Txt style={ui.small}>
+          {t(serviceMode ? "serviceFormHelp" : "previewDetail")}
+        </Txt>
       </View>
       {step === 0 && (
         <>
@@ -214,13 +222,15 @@ export function ProfileForm({
             <View style={{ gap: 9, flex: 1, minWidth: 190 }}>
               <Txt style={ui.h3}>{t("photo")}</Txt>
               <View style={ui.wrap}>
-                <Button
-                  variant="outline"
-                  onPress={() => upload("photo")}
-                  disabled={busy}
-                >
-                  {t("uploadPhoto")}
-                </Button>
+                {!serviceMode && (
+                  <Button
+                    variant="outline"
+                    onPress={() => upload("photo")}
+                    disabled={busy}
+                  >
+                    {t("uploadPhoto")}
+                  </Button>
+                )}
                 <Button
                   variant="soft"
                   onPress={() => {
@@ -238,7 +248,7 @@ export function ProfileForm({
                     ? t("sampleLabel")
                     : t("photoRequired")}
               </Txt>
-              {draft.photos.length > 0 && (
+              {!serviceMode && draft.photos.length > 0 && (
                 <View style={ui.wrap}>
                   {draft.photos.map((photo: string, i: number) => (
                     <Pressable
@@ -262,15 +272,19 @@ export function ProfileForm({
               )}
             </View>
           </View>
-          <Button
-            variant="outline"
-            icon="file"
-            onPress={() => upload("pdf")}
-            disabled={busy}
-          >
-            {draft.biodata ? draft.biodata.name : t("uploadPdf")}
-          </Button>
-          <Txt style={ui.small}>{t("pdfHelp")}</Txt>
+          {!serviceMode && (
+            <>
+              <Button
+                variant="outline"
+                icon="file"
+                onPress={() => upload("pdf")}
+                disabled={busy}
+              >
+                {draft.biodata ? draft.biodata.name : t("uploadPdf")}
+              </Button>
+              <Txt style={ui.small}>{t("pdfHelp")}</Txt>
+            </>
+          )}
           <View style={[ui.wrap, { columnGap: 22, rowGap: 18 }]}>
             <Field
               style={fieldStyle}
@@ -599,64 +613,71 @@ export function ProfileForm({
       )}
       {step === 2 && (
         <View style={{ gap: 18 }}>
-          <Txt accessibilityRole="header" style={ui.h3}>
-            {t("candidateVerification")}
-          </Txt>
-          {editing && !canEditIdentity ? (
-            <Txt style={ui.body}>{t("identityOwnerOnly")}</Txt>
+          {serviceMode ? (
+            <Txt style={ui.body}>{t("serviceIdentityHelp")}</Txt>
           ) : (
             <>
-              <Txt style={ui.body}>{t("verifyHelp")}</Txt>
-              <Field
-                label={t("verificationPhone")}
-                value={draft.phone}
-                keyboardType="phone-pad"
-                placeholder="+91 00000 00000"
-                onChangeText={(v: string) => set("phone", v)}
-              />
-              <Txt style={ui.small}>{t("verificationContactHelp")}</Txt>
-              <View style={[ui.row, { alignItems: "flex-end" }]}>
-                <Field
-                  style={{ flex: 1 }}
-                  label={t("code")}
-                  value={code}
-                  keyboardType="numeric"
-                  onChangeText={setCode}
-                />
-                <Button
-                  variant={draft.verified ? "soft" : "primary"}
-                  onPress={() => {
-                    if (code === "123456") set("verified", true);
-                    else notify(t("wrongCode"));
-                  }}
-                >
-                  {t(draft.verified ? "verified" : "verify")}
-                </Button>
-              </View>
-              <Field
-                label={t("email")}
-                value={draft.email}
-                keyboardType="email-address"
-                onChangeText={(v: string) => set("email", v)}
-              />
-              {!!draft.email && (
-                <View style={[ui.row, { alignItems: "flex-end" }]}>
+              <Txt accessibilityRole="header" style={ui.h3}>
+                {t("candidateVerification")}
+              </Txt>
+              {editing && !canEditIdentity ? (
+                <Txt style={ui.body}>{t("identityOwnerOnly")}</Txt>
+              ) : (
+                <>
+                  <Txt style={ui.body}>{t("verifyHelp")}</Txt>
                   <Field
-                    style={{ flex: 1 }}
-                    label={t("code")}
-                    value={emailCode}
-                    onChangeText={setEmailCode}
+                    label={t("verificationPhone")}
+                    value={draft.phone}
+                    keyboardType="phone-pad"
+                    placeholder="+91 00000 00000"
+                    onChangeText={(v: string) => set("phone", v)}
                   />
-                  <Button
-                    variant="outline"
-                    onPress={() => {
-                      if (emailCode === "123456") set("emailVerified", true);
-                      else notify(t("wrongCode"));
-                    }}
-                  >
-                    {t(draft.emailVerified ? "verified" : "emailVerify")}
-                  </Button>
-                </View>
+                  <Txt style={ui.small}>{t("verificationContactHelp")}</Txt>
+                  <View style={[ui.row, { alignItems: "flex-end" }]}>
+                    <Field
+                      style={{ flex: 1 }}
+                      label={t("code")}
+                      value={code}
+                      keyboardType="numeric"
+                      onChangeText={setCode}
+                    />
+                    <Button
+                      variant={draft.verified ? "soft" : "primary"}
+                      onPress={() => {
+                        if (code === "123456") set("verified", true);
+                        else notify(t("wrongCode"));
+                      }}
+                    >
+                      {t(draft.verified ? "verified" : "verify")}
+                    </Button>
+                  </View>
+                  <Field
+                    label={t("email")}
+                    value={draft.email}
+                    keyboardType="email-address"
+                    onChangeText={(v: string) => set("email", v)}
+                  />
+                  {!!draft.email && (
+                    <View style={[ui.row, { alignItems: "flex-end" }]}>
+                      <Field
+                        style={{ flex: 1 }}
+                        label={t("code")}
+                        value={emailCode}
+                        onChangeText={setEmailCode}
+                      />
+                      <Button
+                        variant="outline"
+                        onPress={() => {
+                          if (emailCode === "123456")
+                            set("emailVerified", true);
+                          else notify(t("wrongCode"));
+                        }}
+                      >
+                        {t(draft.emailVerified ? "verified" : "emailVerify")}
+                      </Button>
+                    </View>
+                  )}
+                </>
               )}
             </>
           )}
@@ -759,15 +780,18 @@ export function ProfileForm({
             >
               {t("addContact")}
             </Button>
-            {canEditIdentity && draft.verified && !!draft.phone && (
-              <Button
-                variant="soft"
-                onPress={() => addContact(true)}
-                disabled={draft.contacts.length >= 10}
-              >
-                {t("publishOwnNumber")}
-              </Button>
-            )}
+            {!serviceMode &&
+              canEditIdentity &&
+              draft.verified &&
+              !!draft.phone && (
+                <Button
+                  variant="soft"
+                  onPress={() => addContact(true)}
+                  disabled={draft.contacts.length >= 10}
+                >
+                  {t("publishOwnNumber")}
+                </Button>
+              )}
           </View>
         </View>
       )}
@@ -838,10 +862,10 @@ export function ProfileForm({
           variant="outline"
           onPress={() => {
             onDraft(draft);
-            notify(t("draftSaved"));
+            notify(t(serviceMode ? "serviceDraftSaved" : "draftSaved"));
           }}
         >
-          {t("saveDraft")}
+          {t(serviceMode ? "keepDraft" : "saveDraft")}
         </Button>
         <View style={ui.row}>
           {step > 0 && (
@@ -852,7 +876,20 @@ export function ProfileForm({
           {step < 3 ? (
             <Button onPress={() => setStep(step + 1)}>{t("continue")}</Button>
           ) : (
-            <Button onPress={save}>{t(editing ? "done" : "publish")}</Button>
+            <Button onPress={save} disabled={saving}>
+              {saving
+                ? t("working")
+                : (submitLabel ??
+                  t(
+                    serviceMode
+                      ? editing
+                        ? "saveChanges"
+                        : "savePaused"
+                      : editing
+                        ? "done"
+                        : "publish",
+                  ))}
+            </Button>
           )}
         </View>
       </View>

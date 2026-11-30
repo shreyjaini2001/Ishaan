@@ -2,7 +2,7 @@
 
 A Hindi/English Porwad Jain matchmaking prototype built with Expo, React Native, and React Native Web. One source tree serves web, Android, and iPhone. The interface uses photo-left candidate cards, named family contacts, and a separate identity for every representative.
 
-The website and native UI are a local interactive demonstration. They do not contact anyone or automatically upload local information. A separately runnable [development API](server/README.md) now provides durable SQLite storage and server-enforced sessions, profile permissions, and interest rules. Its verification is explicitly simulated and local only. All seeded people and illustrated portraits are fictional. The real family PDFs used for requirements work are not in this project.
+The website and native UI offer a fictional demo and a separate connected development mode. The [development API](server/README.md) provides durable SQLite storage and server-enforced sessions, profile permissions, private bookmarks, and interest rules. Connected mode uses this service deliberately; it never imports local demo information. Verification is explicitly simulated and local only. All seeded people and illustrated portraits are fictional. The real family PDFs used for requirements work are not in this project.
 
 ## Run
 
@@ -54,15 +54,21 @@ The demo offers five suggested cities plus other-city entry and four example fam
 
 `npm run server:dev` starts the loopback-only service with fictional seed data and explicit development verification. It stores its database in ignored `server/data/`. See [server/README.md](server/README.md) for endpoints, fictional sign-ins, and the authentication boundary. Its generated verification code is separate from the UI demo code.
 
-`src/api-client.mjs` provides an explicit HTTP adapter for the service. Instantiate it with a loopback base URL, request and verify a development OTP with a display name, and then call profile/grant/interest endpoints. Bearer tokens stay in memory. `logout()` revokes the server session; `clearSession()` clears only local memory. The website does not automatically use this adapter or transmit its local demo data. Independent HTTP integration tests exercise the adapter against the real service.
+Start `npm run web` in a second terminal. On the localhost website, open **Settings → Connect to local service**, keep `http://127.0.0.1:8787`, and sign in with one of the fictional numbers in the API README. Use the displayed development code. No SMS is sent. Choose Hindi or English before sign-in; the language preference is the only connected-mode value saved on the device.
+
+Connected mode supports discovery/filters, private saved profiles, profile creation/editing, family approvals, publication, and interest inboxes. An unsigned helper may prepare a memory-only draft; the candidate signs in and saves it paused. A parent/relative signs in separately and requests access using the candidate's Ishaan ID. The candidate can approve the requested relationship and access level and publish the paused profile in one action. Sign out and sign back in to change people; the candidate selector changes whom the signed-in person represents, never who is signed in.
+
+Interest previews show the authenticated sender, named recipient, exact audience, and shared remaining allowance. The server enforces these again when sending. Logout clears private UI data immediately, revokes the server session, and requires fresh verification. A session expiry also clears cached views. Former representatives retain their own historical exchanges, without delegated edit/send rights or candidate-private conversations. A network retry after uncertain delivery reuses its request key; a failed screen refresh after a confirmed write does not repeat that write.
+
+`src/api-client.mjs` provides the HTTP adapter; `src/connected-session.mjs` manages the in-memory authenticated workspace. `logout()` revokes the server session; `clearSession()` clears only local memory. The hosted private Site explains this local workflow; it cannot connect to the loopback development service from its remote origin. Native simulators use the same screens, with loopback forwarding where needed. Browser/device behavior still requires manual review.
 
 ## Before live member use
 
-The current state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Replace the demo switcher/code with authenticated server sessions, candidate reauthentication, and real OTP/email/Google providers. The assisted parent flow also needs its combined candidate ownership, publication, and management-approval transaction.
+The standalone demo's state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Connected mode uses authenticated server sessions and candidate approval, but its development code does not prove ownership of a real phone. Live OTP/email/Google providers, account recovery, and hosted infrastructure are still required before real member use.
 
 The local API now persists profiles, grants, sessions, and interests; allocates stable IDs; and enforces the ping allowance transactionally. Production integration still needs provider-backed identity, a deployed service, controlled files, durable relationship/alias records, notifications, operational safeguards, and consistent authorization for every export/download. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts but cannot edit candidate verification identity.
 
-PDF extraction/OCR, live AI search, real notifications, support delivery, matchmaker assignments, catalogue mutation after review, and UI-to-backend mode are not connected. Review-desk approvals only update local request status. The local parser must eventually be replaced by validated structured queries without reintroducing excluded complexion/weight criteria. Income, Manglik status, and parent portraits remain undecided and are not added by this increment.
+Connected mode currently uses reviewed text fields and illustrated portraits. Photo/PDF storage, extraction/OCR, live AI search, real notifications, support delivery, matchmaker assignments, catalogue mutation after review, and durable family graph records are not connected to the service. Demo review-desk approvals only update local request status. The demo parser must eventually be replaced by validated structured queries without reintroducing excluded complexion/weight criteria. Income, Manglik status, and parent portraits remain undecided.
 
 Uploads are held as local data and subject to device/browser storage limits (PDF up to 3 MB, up to five photos with a per-photo encoded-size limit). A storage warning is shown on failure; this is not a durable document store. Original uploaded PDFs retain their content and language. Generated fictional PDFs currently use English text.
 
@@ -71,6 +77,10 @@ Uploads are held as local data and subject to device/browser storage limits (PDF
 | File | Purpose |
 | --- | --- |
 | `src/App.tsx` | Responsive navigation, discovery, interests, family paths, settings, review desk |
+| `src/AppShell.tsx` | Explicit transition from the demo to a local development service |
+| `src/ConnectedApp.tsx` | Hindi/English authenticated member journeys using server projections |
+| `src/connected-session.mjs` | Session lifecycle, private cache isolation, and retry-safe actions |
+| `src/connected-i18n.ts` | Connected-mode interface and error translations |
 | `src/forms.tsx` | Progressive candidate form and draft workflow |
 | `src/profile-fields.mjs` | Shared extended-field validation and normalization |
 | `src/api-client.mjs` | Explicit HTTP adapter with an in-memory session |

@@ -54,7 +54,7 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       }
       const url = new URL(request.url, "http://localhost"), path = url.pathname, method = request.method;
       const query = Object.fromEntries(url.searchParams);
-      if (method === "GET" && path === "/api/health") { json(200, { ok: true, mode: "local-development", authentication: allowDevAuth ? "development-otp-no-sms" : "disabled", schemaVersion: 1 }); return; }
+      if (method === "GET" && path === "/api/health") { json(200, { ok: true, mode: "local-development", authentication: allowDevAuth ? "development-otp-no-sms" : "disabled", schemaVersion: 2 }); return; }
       if (method === "POST" && path === "/api/dev/otp/request") { json(200, store.requestOtp(await readJson(request), request.socket.remoteAddress)); return; }
       if (method === "POST" && path === "/api/dev/otp/verify") { json(200, store.verifyOtp(await readJson(request), request.socket.remoteAddress)); return; }
       const auth = request.headers.authorization ?? "";
@@ -66,12 +66,17 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
       if (method === "GET" && path === "/api/profiles") { json(200, store.listProfiles(actorId, query)); return; }
       if (method === "POST" && path === "/api/profiles") { json(201, store.createProfile(actorId, await readJson(request), key)); return; }
+      const interestContext = path.match(/^\/api\/profiles\/([^/]+)\/interest-context$/);
+      if (interestContext && method === "GET") { json(200, store.interestContext(actorId, interestContext[1], query)); return; }
       const profile = path.match(/^\/api\/profiles\/([^/]+)$/);
       if (profile && method === "GET") { json(200, store.getProfile(actorId, profile[1])); return; }
       if (profile && method === "PATCH") { json(200, store.updateProfile(actorId, profile[1], await readJson(request))); return; }
       const manager = path.match(/^\/api\/profiles\/([^/]+)\/manager-requests$/);
       if (manager && method === "POST") { json(201, store.requestManager(actorId, manager[1], await readJson(request))); return; }
       if (method === "GET" && path === "/api/grants") { json(200, store.listGrants(actorId)); return; }
+      if (method === "GET" && path === "/api/saved") { json(200, store.listSaved(actorId, query)); return; }
+      const saved = path.match(/^\/api\/saved\/([^/]+)$/);
+      if (saved && method === "POST") { json(200, store.setSaved(actorId, saved[1], await readJson(request))); return; }
       const grant = path.match(/^\/api\/grants\/([^/]+)\/decision$/);
       if (grant && method === "POST") { json(200, store.decideGrant(actorId, grant[1], await readJson(request))); return; }
       if (method === "POST" && path === "/api/pings") { json(201, store.send(actorId, await readJson(request), key)); return; }

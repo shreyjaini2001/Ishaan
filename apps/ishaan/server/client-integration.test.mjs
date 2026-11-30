@@ -74,7 +74,11 @@ test("a representative uses own session, edits published contacts, and cannot al
   await parent.updateProfile("ISH-1001", { contacts: submission().contacts, workCity: "Example City" });
   const changed = await parent.getProfile("ISH-1001");
   assert.equal(changed.profile.contacts.find((c) => c.preferred).name, "Fictional Aunt");
-  assert.deepEqual(await candidate.me(), before);
+  const after = await candidate.me();
+  for (const key of ["account", "membership", "grants"]) assert.deepEqual(after[key], before[key]);
+  const represented = after.represented.find((entry) => entry.profile.id === "ISH-1001");
+  assert.equal(represented.profile.workCity, "Example City");
+  assert.equal(represented.profile.contacts.find((contact) => contact.preferred).name, "Fictional Aunt");
   await assert.rejects(parent.updateProfile("ISH-1001", { phone: "+19995550355" }), expectedError(400, "unknown_fields"));
   const sent = await parent.sendPing({ fromCandidateId: "ISH-1001", toCandidateId: "ISH-1002", recipientId: "neeta", templateId: "contact", requestId: "integration-parent-contact" });
   assert.equal(sent.ping.senderId, "suresh");

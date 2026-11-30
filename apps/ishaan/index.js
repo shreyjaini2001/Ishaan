@@ -1,7 +1,7 @@
 import { registerRootComponent } from "expo";
 import React from "react";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import App from "./src/App";
+import App from "./src/AppShell";
 
 function Root() {
   return (

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { createInitialState, can, owner, relationFor, recipients, sendPing, respond, searchProfiles, pairKey } from "../src/domain.mjs";
+import { createInitialState, can, owner, relationFor, recipients, audience, sendPing, respond, searchProfiles, pairKey } from "../src/domain.mjs";
 import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profileInput, searchInput, pagination, MANAGER_RELATIONS, LEVELS } from "./validation.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -26,11 +26,11 @@ export class IshaanStore {
   }
 
   migrate() {
-    const version = this.db.prepare("PRAGMA user_version").get().user_version;
-    if (version > 1) throw new Error("Database schema is newer than this server.");
-    if (version === 1) return;
-    this.db.exec(`
-      BEGIN IMMEDIATE;
+    // Read the version while holding the migration lock so two starters cannot race a DDL step.
+    this.transaction(() => {
+      const version = this.db.prepare("PRAGMA user_version").get().user_version;
+      if (version > 2) throw new Error("Database schema is newer than this server.");
+      if (version === 0) this.db.exec(`
       CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL, verification_mode TEXT NOT NULL CHECK(verification_mode = 'development'), candidate_id TEXT UNIQUE REFERENCES profiles(id)) STRICT;
       CREATE TABLE profiles (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE REFERENCES accounts(id), status TEXT NOT NULL CHECK(status IN ('active','paused','closed')), data TEXT NOT NULL CHECK(json_valid(data)), updated_at INTEGER NOT NULL) STRICT;
       CREATE TABLE grants (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), candidate_id TEXT NOT NULL REFERENCES profiles(id), relation TEXT NOT NULL, relation_details TEXT NOT NULL DEFAULT '', level TEXT NOT NULL CHECK(level IN ('reader','restricted','full')), status TEXT NOT NULL CHECK(status IN ('pending','approved','declined','revoked')), UNIQUE(account_id,candidate_id)) STRICT;
@@ -48,8 +48,17 @@ export class IshaanStore {
       CREATE TABLE pair_quotas (from_candidate_id TEXT NOT NULL REFERENCES profiles(id), to_candidate_id TEXT NOT NULL REFERENCES profiles(id), used INTEGER NOT NULL CHECK(used BETWEEN 1 AND 3), PRIMARY KEY(from_candidate_id,to_candidate_id)) STRICT;
       CREATE TABLE idempotency (actor_id TEXT NOT NULL REFERENCES accounts(id), request_key TEXT NOT NULL, operation TEXT NOT NULL, fingerprint TEXT NOT NULL, response TEXT NOT NULL CHECK(json_valid(response)), PRIMARY KEY(actor_id,request_key)) STRICT;
       PRAGMA user_version = 1;
-      COMMIT;
-    `);
+      `);
+      if (version < 2) this.db.exec(`
+        CREATE TABLE saved_profiles (
+          account_id TEXT NOT NULL REFERENCES accounts(id),
+          candidate_id TEXT NOT NULL REFERENCES profiles(id),
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY(account_id,candidate_id)
+        ) STRICT;
+        PRAGMA user_version = 2;
+      `);
+    });
   }
 
   close() { this.db.close(); }
@@ -162,7 +171,25 @@ export class IshaanStore {
   requireMember(actorId) { if (!this.isMember(actorId)) fail(403, "candidate_or_approved_link_required"); }
   me(actorId) {
     const account = this.account(actorId);
-    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", grants: this.listGrants(actorId).items };
+    const state = this.state(actorId);
+    const represented = state.profiles.flatMap((profile) => {
+      const isOwner = owner(state, profile.id)?.id === actorId;
+      const grant = state.grants.find((g) => g.accountId === actorId && g.candidateId === profile.id && g.status === "approved");
+      if (!isOwner && !grant) return [];
+      return [{
+        profile: this.publicProfile(profile),
+        relation: isOwner ? "self" : grant.relation,
+        relationDetails: isOwner ? "" : grant.relationDetails,
+        level: isOwner ? "candidate" : grant.level,
+        permissions: {
+          edit: can(state, "edit", actorId, profile.id),
+          send: profile.status === "active" && can(state, "send", actorId, profile.id),
+          publish: isOwner,
+          approve: isOwner,
+        },
+      }];
+    });
+    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", grants: this.listGrants(actorId).items, represented };
   }
   publicProfile(data) {
     // Pick known profile fields rather than ever returning account/auth records or arbitrary JSON.
@@ -180,7 +207,77 @@ export class IshaanStore {
     const state = this.state(actorId, id), profile = state.profiles.find((p) => p.id === id);
     const linked = owner(state, id)?.id === actorId || state.grants.some((g) => g.accountId === actorId && g.candidateId === id && g.status === "approved");
     if (!profile || (profile.status !== "active" && !linked)) fail(404, "not_found");
-    return { profile: this.publicProfile(profile), recipients: profile.status === "active" ? recipients(state, id).map((a) => ({ id: a.id, name: a.name, candidateId: id, candidateName: profile.name, relation: relationFor(state, a.id, id) })) : [] };
+    return { profile: this.publicProfile(profile), recipients: profile.status === "active" ? recipients(state, id).map((a) => this.participant(state, a.id, id)) : [] };
+  }
+  participant(state, accountId, candidateId) {
+    const account = state.accounts.find((a) => a.id === accountId), profile = state.profiles.find((p) => p.id === candidateId);
+    const isOwner = owner(state, candidateId)?.id === accountId;
+    const grant = state.grants.find((g) => g.accountId === accountId && g.candidateId === candidateId && g.status === "approved");
+    return {
+      id: account.id,
+      name: account.name,
+      candidateId,
+      candidateName: profile.name,
+      relation: relationFor(state, accountId, candidateId),
+      relationDetails: isOwner ? "" : (grant?.relationDetails ?? ""),
+    };
+  }
+  interestContext(actorId, toCandidateId, query) {
+    this.requireMember(actorId);
+    object(query, ["fromCandidateId"]);
+    const fromCandidateId = text(query.fromCandidateId, "fromCandidateId", { required: true });
+    // Keep the preview internally consistent while another connection may approve/revoke/send.
+    return this.transaction(() => {
+      const state = this.state(actorId, fromCandidateId);
+      if (!can(state, "view", actorId, fromCandidateId)) fail(403, "permission");
+      const source = state.profiles.find((p) => p.id === fromCandidateId), target = state.profiles.find((p) => p.id === toCandidateId);
+      if (!target || target.status !== "active") fail(404, "not_found");
+      if (fromCandidateId === toCandidateId) fail(400, "same_candidate");
+      const used = this.db.prepare("SELECT used FROM pair_quotas WHERE from_candidate_id=? AND to_candidate_id=?").get(fromCandidateId, toCandidateId)?.used ?? 0;
+      const remaining = Math.max(0, 3 - used), closed = state.blockedPairs.includes(pairKey(fromCandidateId, toCandidateId));
+      return {
+        fromCandidateId,
+        toCandidateId,
+        remaining,
+        closed,
+        canSend: source.status === "active" && !closed && remaining > 0 && can(state, "send", actorId, fromCandidateId),
+        sender: this.participant(state, actorId, fromCandidateId),
+        recipients: recipients(state, toCandidateId).map((recipient) => ({
+          ...this.participant(state, recipient.id, toCandidateId),
+          audience: audience(state, actorId, fromCandidateId, recipient.id, toCandidateId).map((id) => {
+            const account = state.accounts.find((a) => a.id === id);
+            return { id: account.id, name: account.name };
+          }),
+        })),
+      };
+    });
+  }
+  listSaved(actorId, query = {}) {
+    object(query, []);
+    return this.transaction(() => {
+      this.requireMember(actorId);
+      const rows = this.db.prepare(`
+        SELECT p.data FROM saved_profiles s JOIN profiles p ON p.id=s.candidate_id
+        WHERE s.account_id=? AND (
+          p.status='active' OR p.owner_id=? OR EXISTS (
+            SELECT 1 FROM grants g WHERE g.candidate_id=p.id AND g.account_id=? AND g.status='approved'
+          )
+        )
+        ORDER BY s.created_at DESC,p.id
+      `).all(actorId, actorId, actorId);
+      return { items: rows.map((row) => this.publicProfile(parse(row.data))) };
+    });
+  }
+  setSaved(actorId, candidateId, input) {
+    object(input, ["saved"]);
+    if (typeof input.saved !== "boolean") fail(400, "validation", ["saved"]);
+    return this.transaction(() => {
+      // Apply current membership and profile visibility to both setting and clearing a bookmark.
+      this.getProfile(actorId, candidateId);
+      if (input.saved) this.db.prepare("INSERT OR IGNORE INTO saved_profiles(account_id,candidate_id,created_at) VALUES (?,?,?)").run(actorId, candidateId, this.now());
+      else this.db.prepare("DELETE FROM saved_profiles WHERE account_id=? AND candidate_id=?").run(actorId, candidateId);
+      return { candidateId, saved: input.saved };
+    });
   }
   idempotent(actorId, key, operation, input, fn) {
     requestKey(key);
@@ -246,11 +343,18 @@ export class IshaanStore {
     });
   }
   decideGrant(actorId, id, input) {
-    object(input, ["level", "status"]);
+    object(input, ["level", "status", "publish"]);
     const status = oneOf(input.status, ["approved", "declined", "revoked"], "status"), level = oneOf(input.level, LEVELS, "level");
+    if (input.publish !== undefined && typeof input.publish !== "boolean") fail(400, "validation", ["publish"]);
+    if (input.publish === true && status !== "approved") fail(400, "publish_requires_approval");
     return this.transaction(() => {
       const row = this.db.prepare("SELECT g.*,p.owner_id FROM grants g JOIN profiles p ON p.id=g.candidate_id WHERE g.id=?").get(id);
       if (!row || row.owner_id !== actorId) fail(403, "permission");
+      if (input.publish === true) {
+        const old = parse(this.db.prepare("SELECT data FROM profiles WHERE id=?").get(row.candidate_id).data);
+        const profile = { ...old, ...profileInput({ status: "active" }, old, new Date(this.now())), updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
+        this.db.prepare("UPDATE profiles SET status='active',data=?,updated_at=? WHERE id=?").run(JSON.stringify(profile), this.now(), row.candidate_id);
+      }
       this.db.prepare("UPDATE grants SET level=?,status=? WHERE id=?").run(level, status, id);
       return { grant: this.listGrants(actorId).items.find((g) => g.id === id) };
     });
@@ -263,11 +367,13 @@ export class IshaanStore {
     return this.transaction(() => {
       const state = this.state(actorId, input.fromCandidateId);
       if (!can(state, "send", actorId, input.fromCandidateId)) fail(403, "permission");
-      return this.idempotent(actorId, key, "sendPing", { ...input, requestId: key }, () => {
+      const result = this.idempotent(actorId, key, "sendPing", { ...input, requestId: key }, () => {
         let next;
         try { next = sendPing(state, { ...input, requestId: randomUUID(), now: new Date(this.now()).toISOString() }); }
         catch (error) { fail(["permission", "recipient"].includes(error.message) ? 403 : 409, error.message); }
         const ping = next.pings.at(-1);
+        ping.relationDetails = this.participant(state, actorId, input.fromCandidateId).relationDetails;
+        ping.recipientRelationDetails = this.participant(state, ping.recipientId, input.toCandidateId).relationDetails;
         if (input.templateId === "contact") ping.contact = state.profiles.find((p) => p.id === input.fromCandidateId).contacts.find((c) => c.preferred) ?? null;
         // The CHECK constraint is a second guard even when two server processes write the same database.
         const used = this.db.prepare("SELECT used FROM pair_quotas WHERE from_candidate_id=? AND to_candidate_id=?").get(input.fromCandidateId, input.toCandidateId)?.used ?? 0;
@@ -277,11 +383,13 @@ export class IshaanStore {
         for (const accountId of ping.audience) this.db.prepare("INSERT INTO ping_audience VALUES (?,?)").run(ping.id, accountId);
         return { ping: this.pingProjection(ping), remaining: 2 - used };
       });
+      // A retried v1 request may have an older stored response; never infer its missing historical labels.
+      return { ...result, ping: { relationDetails: "", recipientRelationDetails: "", ...result.ping } };
     });
   }
   pingProjection(ping) {
     const { requestId, ...safe } = ping;
-    return { ...safe, audience: ping.audience.map((id) => {
+    return { relationDetails: "", recipientRelationDetails: "", ...safe, audience: ping.audience.map((id) => {
       const row = this.db.prepare("SELECT id,name FROM accounts WHERE id=?").get(id);
       return { id: row.id, name: row.name };
     }) };
