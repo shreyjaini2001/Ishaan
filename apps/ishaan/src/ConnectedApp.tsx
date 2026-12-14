@@ -14,12 +14,12 @@ import {
   Field,
   Select,
   Pill,
-  Portrait,
   Sheet,
   Check,
   Empty,
 } from "./ui";
 import { ProfileForm } from "./forms";
+import { ConnectedMedia, ConnectedPortrait } from "./connected-media";
 import { connectedTr } from "./connected-i18n";
 import { relationshipLabel } from "./i18n";
 import { ageAt, families } from "./domain.mjs";
@@ -59,6 +59,10 @@ export default function ConnectedApp({
   const [prepared, setPrepared] = useState<any>(null);
   const [editDrafts, setEditDrafts] = useState<Record<string, any>>({});
   const [form, setForm] = useState<any>(null);
+  const [fileSelection, setFileSelection] = useState<{
+    candidateId: string;
+    scope: number;
+  } | null>(null);
   const [query, setQuery] = useState<any>({ q: "" });
   const [filterOpen, setFilterOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -79,6 +83,7 @@ export default function ConnectedApp({
   const busy = !!state.busy;
   const isReady = state.phase === "ready";
   const isMember = isReady && state.membership === "member";
+  const mediaScope = state.mediaScope;
   const represented = state.represented ?? [];
   const current = represented.find(
     (entry: any) => entry.profile.id === state.selectedCandidateId,
@@ -90,6 +95,18 @@ export default function ConnectedApp({
       represented.some(
         (entry: any) => entry.profile.id === form.id && entry.permissions.edit,
       ));
+  const formProfile = represented.find((entry: any) => entry.profile.id === form?.id)?.profile;
+  const fileEntry = isMember && fileSelection?.scope === mediaScope
+    ? represented.find((entry: any) =>
+        entry.profile.id === fileSelection?.candidateId && entry.permissions.edit
+      )
+    : null;
+  const canReviewBiodata = () => {
+    const live = session.getSnapshot();
+    if (!form || live.phase !== "ready" || live.mediaScope !== mediaScope || live.account?.id !== form.ownerAccountId)
+      return false;
+    return form.id ? live.account.candidateId === form.id : !live.account.candidateId;
+  };
   const options = (keys: string[], allowEmpty = false) => [
     ...(allowEmpty ? [{ value: "", label: t("any") }] : []),
     ...keys.map((value) => ({ value, label: t(value) })),
@@ -110,6 +127,7 @@ export default function ConnectedApp({
     setPrepared(null);
     setEditDrafts({});
     setForm(null);
+    setFileSelection(null);
     setQuery({ q: "" });
     setRequestOpen(false);
     setRequest({
@@ -260,12 +278,13 @@ export default function ConnectedApp({
       </View>
     ) : null;
   }
-  function ProfileCard({ profile, managed }: any) {
+  function renderProfileCard(profile: any, managed?: any) {
     const saved = state.saved?.some((p: any) => p.id === profile.id);
     const contact =
       profile.contacts?.find((c: any) => c.preferred) ?? profile.contacts?.[0];
     return (
       <View
+        key={profile.id}
         style={[
           ui.card,
           {
@@ -276,10 +295,14 @@ export default function ConnectedApp({
         ]}
       >
         <View style={[ui.row, { alignItems: "flex-start", gap: 16 }]}>
-          <Portrait
+          <ConnectedPortrait
+            session={session}
+            scope={mediaScope}
+            profile={profile}
+            fileId={profile.primaryPhotoId}
             width={width < 500 ? 90 : 114}
             height={width < 500 ? 112 : 140}
-            variant={profile.variant ?? 0}
+            label={`${profile.name} · ${t(profile.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
           />
           <View style={{ flex: 1, gap: 5 }}>
             <Txt style={ui.small}>
@@ -347,13 +370,18 @@ export default function ConnectedApp({
             </Button>
           )}
           {managed?.permissions.edit && (
-            <Button
-              variant="soft"
-              disabled={busy}
-              onPress={() => startEdit(profile)}
-            >
-              {t("edit")}
-            </Button>
+            <>
+              <Button variant="soft" disabled={busy} onPress={() => startEdit(profile)}>
+                {t("edit")}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onPress={() => setFileSelection({ candidateId: profile.id, scope: mediaScope })}
+              >
+                {t("manageProfileFiles")}
+              </Button>
+            </>
           )}
           {managed?.permissions.publish && (
             <Button
@@ -764,9 +792,7 @@ export default function ConnectedApp({
                   },
                 ]}
               >
-                {state.profiles.map((p: any) => (
-                  <ProfileCard key={p.id} profile={p} />
-                ))}
+                {state.profiles.map((p: any) => renderProfileCard(p))}
               </View>
               {!state.profiles.length && !busy && (
                 <Empty
@@ -835,9 +861,7 @@ export default function ConnectedApp({
               <View
                 style={[ui.wrap, { gap: 18, justifyContent: "space-between" }]}
               >
-                {state.saved.map((p: any) => (
-                  <ProfileCard key={p.id} profile={p} />
-                ))}
+                {state.saved.map((p: any) => renderProfileCard(p))}
               </View>
               {!state.saved.length && (
                 <Empty icon="bookmark" title={t("saved")} body={t("noSaved")} />
@@ -999,13 +1023,7 @@ export default function ConnectedApp({
                   {t("refresh")}
                 </Button>
               </View>
-              {represented.map((entry: any) => (
-                <ProfileCard
-                  key={entry.profile.id}
-                  profile={entry.profile}
-                  managed={entry}
-                />
-              ))}
+              {represented.map((entry: any) => renderProfileCard(entry.profile, entry))}
               {grantsView}
               <Txt style={ui.small}>{t("signOutHelp")}</Txt>
             </>
@@ -1091,7 +1109,7 @@ export default function ConnectedApp({
       </Sheet>
       <Sheet
         visible={formIsCurrent}
-        title={t(form?.id ? "edit" : "prepareDraft")}
+        title={t(form?.id ? "edit" : isReady ? "createProfile" : "prepareDraft")}
         onClose={() => {
           if (!busy) setForm(null);
         }}
@@ -1106,6 +1124,26 @@ export default function ConnectedApp({
             canEditIdentity={false}
             serviceMode
             saving={busy}
+            connectedPortrait={formProfile?.primaryPhotoId
+              ? (width: number, height: number) => (
+                  <ConnectedPortrait
+                    session={session}
+                    scope={mediaScope}
+                    profile={formProfile}
+                    fileId={formProfile.primaryPhotoId}
+                    width={width}
+                    height={height}
+                    label={`${formProfile.name} · ${t("mainPhoto")}`}
+                  />
+                )
+              : undefined}
+            biodataPreview={canReviewBiodata()
+              ? {
+                  scope: mediaScope,
+                  read: (data: string) => session.previewBiodata(data),
+                  canRead: canReviewBiodata,
+                }
+              : null}
             submitLabel={!isReady ? t("continueCandidateSignIn") : undefined}
             notify={setNotice}
             onDraft={(draft: any) => {
@@ -1114,6 +1152,22 @@ export default function ConnectedApp({
               setForm(null);
             }}
             onSave={submitForm}
+          />
+        )}
+      </Sheet>
+      <Sheet
+        visible={!!fileEntry}
+        title={t("manageProfileFiles")}
+        onClose={() => setFileSelection(null)}
+      >
+        {fileEntry && (
+          <ConnectedMedia
+            key={`${mediaScope}:${fileEntry.profile.id}:${fileEntry.level}`}
+            session={session}
+            scope={mediaScope}
+            profile={fileEntry.profile}
+            lang={lang}
+            mode={fileEntry.level === "candidate" ? "owner" : "manager"}
           />
         )}
       </Sheet>
@@ -1182,12 +1236,12 @@ export default function ConnectedApp({
         </Button>
       </Sheet>
       <Sheet
-        visible={!!state.detail}
+        visible={isMember && !!state.detail}
         title={state.detail?.profile.name ?? t("viewProfile")}
         onClose={() => session.closeDetail()}
       >
-        {state.detail && (
-          <ProfileDetails profile={state.detail.profile} lang={lang} />
+        {isMember && state.detail && (
+          <ProfileDetails profile={state.detail.profile} lang={lang} session={session} scope={mediaScope} />
         )}
         <ErrorNotice />
         {state.detail &&
@@ -1304,7 +1358,7 @@ export default function ConnectedApp({
   );
 }
 
-function ProfileDetails({ profile: p, lang }: any) {
+function ProfileDetails({ profile: p, lang, session, scope }: any) {
   const t = (key: string) => connectedTr(lang, key);
   const fact = (key: string, value: any) => (
     <View key={key} style={{ gap: 4, minWidth: 180, flex: 1 }}>
@@ -1315,14 +1369,22 @@ function ProfileDetails({ profile: p, lang }: any) {
   return (
     <View style={{ gap: 20 }}>
       <View style={[ui.row, { alignItems: "flex-start", flexWrap: "wrap" }]}>
-        <Portrait width={130} height={160} variant={p.variant ?? 0} />
+        <ConnectedPortrait
+          session={session}
+          scope={scope}
+          profile={p}
+          fileId={p.primaryPhotoId}
+          width={130}
+          height={160}
+          label={`${p.name} · ${t(p.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
+        />
         <View style={{ gap: 6, flex: 1, minWidth: 170 }}>
           <Txt style={ui.small}>
             {p.id} · {t(p.status)}
           </Txt>
           <Txt style={ui.title}>{p.name}</Txt>
           <Txt>{p.city}</Txt>
-          <Txt style={ui.small}>{t("servicePhoto")}</Txt>
+          {!p.primaryPhotoId && <Txt style={ui.small}>{t("servicePhoto")}</Txt>}
         </View>
       </View>
       <View style={[ui.wrap, { gap: 22 }]}>
@@ -1337,6 +1399,8 @@ function ProfileDetails({ profile: p, lang }: any) {
         {fact("company", p.company)}
         {fact("workCity", p.workCity)}
       </View>
+      <View style={ui.divider} />
+      <ConnectedMedia key={`${scope}:${p.id}:detail`} session={session} scope={scope} profile={p} lang={lang} mode="detail" />
       <View style={ui.divider} />
       <Txt style={ui.h2}>{t("familyDetails")}</Txt>
       <View style={ui.wrap}>
@@ -1416,7 +1480,6 @@ function ProfileDetails({ profile: p, lang }: any) {
           {p.eventId.year}
         </Txt>
       )}
-      <Txt style={ui.small}>{t("unavailableCapabilities")}</Txt>
     </View>
   );
 }

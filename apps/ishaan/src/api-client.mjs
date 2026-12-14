@@ -110,6 +110,7 @@ export function createApiClient({
     }
   }
   const key = (id) => encodeURIComponent(id);
+  const mediaPath = (id) => `/profiles/${key(id)}/media`;
   return {
     hasSession: () => token !== null,
     clearSession: () => {
@@ -161,6 +162,17 @@ export function createApiClient({
         )}`,
       ),
     getProfile: (id) => request(`/profiles/${key(id)}`),
+    previewBiodata: (data) =>
+      request("/biodata/preview", { method: "POST", body: { data } }),
+    getProfileMedia: (id) => request(mediaPath(id)),
+    getMediaFile: (id, fileId) => request(`${mediaPath(id)}/${key(fileId)}`),
+    uploadProfileMedia: (id, kind, data) =>
+      request(mediaPath(id), { method: "POST", body: { kind, data } }),
+    updateProfileMedia: (id, fileId, action) =>
+      request(`${mediaPath(id)}/${key(fileId)}`, {
+        method: "PATCH",
+        body: { action },
+      }),
     interestContext: (id, fromCandidateId) =>
       request(
         `/profiles/${key(id)}/interest-context?fromCandidateId=${key(fromCandidateId)}`,

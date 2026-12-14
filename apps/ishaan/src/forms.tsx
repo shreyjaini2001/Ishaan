@@ -3,6 +3,7 @@ import { View, Pressable, useWindowDimensions } from "react-native";
 import { C, ui, Txt, Field, Select, Button, Pill, Portrait, Check } from "./ui";
 import { tr, relationshipLabel } from "./i18n";
 import { connectedTr } from "./connected-i18n";
+import { BiodataReview } from "./connected-media";
 import { families, cities, validateDraft } from "./domain.mjs";
 import { pickBiodata, pickPhotos } from "./media";
 import {
@@ -66,6 +67,8 @@ export function ProfileForm({
   saving = false,
   submitLabel,
   notify,
+  connectedPortrait,
+  biodataPreview,
 }: any) {
   const t = (key: string) =>
     serviceMode ? connectedTr(lang, key) : tr(lang, key);
@@ -92,10 +95,10 @@ export function ProfileForm({
                   !initial.contacts.some((c: any) => c.preferred)),
             }),
           ),
-          primaryDemo: initial.primaryDemo ?? !initial.photos?.length,
+          primaryDemo: serviceMode || (initial.primaryDemo ?? !initial.photos?.length),
           verified: editing || initial.verified,
         }
-      : blankDraft(),
+      : { ...blankDraft(), primaryDemo: serviceMode },
   );
   const [step, setStep] = useState(0),
     [code, setCode] = useState(""),
@@ -126,6 +129,14 @@ export function ProfileForm({
     ...(empty ? [{ value: "", label: t("chooseAnswer") }] : []),
     ...keys.map((value) => ({ value, label: t(value) })),
   ];
+  const portrait = (width: number, height: number) => connectedPortrait?.(width, height) ?? (
+    <Portrait width={width} height={height} variant={draft.variant} uri={draft.photos?.[0]} />
+  );
+  const applyReviewedBiodata = (values: { city?: string; height?: string }) => {
+    setDraft((previous: any) => ({ ...previous, ...values }));
+    if (values.city) setOtherCity(!cities.includes(values.city));
+    if (values.height) setImperial(cmToFeetInches(values.height));
+  };
   const save = () => {
     let problems: string[] = [];
     try {
@@ -210,15 +221,21 @@ export function ProfileForm({
       </View>
       {step === 0 && (
         <>
+          {biodataPreview && (
+            <BiodataReview
+              key={biodataPreview.scope}
+              lang={lang}
+              draft={draft}
+              preview={biodataPreview.read}
+              canPreview={biodataPreview.canRead}
+              onApply={applyReviewedBiodata}
+              saving={saving}
+            />
+          )}
           <View
             style={[ui.row, { alignItems: "flex-start", flexWrap: "wrap" }]}
           >
-            <Portrait
-              width={100}
-              height={120}
-              variant={draft.variant}
-              uri={draft.photos?.[0]}
-            />
+            {portrait(100, 120)}
             <View style={{ gap: 9, flex: 1, minWidth: 190 }}>
               <Txt style={ui.h3}>{t("photo")}</Txt>
               <View style={ui.wrap}>
@@ -231,23 +248,29 @@ export function ProfileForm({
                     {t("uploadPhoto")}
                   </Button>
                 )}
-                <Button
-                  variant="soft"
-                  onPress={() => {
-                    set("primaryDemo", true);
-                    set("variant", (draft.variant + 1) % 6);
-                  }}
-                >
-                  {t("demoPortrait")}
-                </Button>
+                {!connectedPortrait && (
+                  <Button
+                    variant="soft"
+                    onPress={() => {
+                      set("primaryDemo", true);
+                      set("variant", (draft.variant + 1) % 6);
+                    }}
+                  >
+                    {t("demoPortrait")}
+                  </Button>
+                )}
               </View>
-              <Txt style={ui.small}>
-                {draft.photos.length
-                  ? `${draft.photos.length} / 5 ${t("gallery")}`
-                  : draft.primaryDemo
-                    ? t("sampleLabel")
-                    : t("photoRequired")}
-              </Txt>
+              {!connectedPortrait && (
+                <Txt style={ui.small}>
+                  {draft.photos.length
+                    ? `${draft.photos.length} / 5 ${t("gallery")}`
+                    : serviceMode
+                      ? t("servicePhoto")
+                      : draft.primaryDemo
+                        ? t("sampleLabel")
+                        : t("photoRequired")}
+                </Txt>
+              )}
               {!serviceMode && draft.photos.length > 0 && (
                 <View style={ui.wrap}>
                   {draft.photos.map((photo: string, i: number) => (
@@ -798,12 +821,7 @@ export function ProfileForm({
       {step === 3 && (
         <View style={{ gap: 18 }}>
           <View style={ui.row}>
-            <Portrait
-              variant={draft.variant}
-              width={70}
-              height={85}
-              uri={draft.photos?.[0]}
-            />
+            {portrait(70, 85)}
             <View style={{ flex: 1 }}>
               <Txt style={ui.h2}>{draft.name || t("name")}</Txt>
               <Txt style={ui.body}>

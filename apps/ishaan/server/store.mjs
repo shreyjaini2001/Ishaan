@@ -10,6 +10,8 @@ const parse = (value) => JSON.parse(value);
 const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
+const MAX_PROFILE_PHOTOS = 5;
+export const SCHEMA_VERSION = 3;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -29,7 +31,7 @@ export class IshaanStore {
     // Read the version while holding the migration lock so two starters cannot race a DDL step.
     this.transaction(() => {
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
-      if (version > 2) throw new Error("Database schema is newer than this server.");
+      if (version > SCHEMA_VERSION) throw new Error("Database schema is newer than this server.");
       if (version === 0) this.db.exec(`
       CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL, verification_mode TEXT NOT NULL CHECK(verification_mode = 'development'), candidate_id TEXT UNIQUE REFERENCES profiles(id)) STRICT;
       CREATE TABLE profiles (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE REFERENCES accounts(id), status TEXT NOT NULL CHECK(status IN ('active','paused','closed')), data TEXT NOT NULL CHECK(json_valid(data)), updated_at INTEGER NOT NULL) STRICT;
@@ -58,12 +60,32 @@ export class IshaanStore {
         ) STRICT;
         PRAGMA user_version = 2;
       `);
+      if (version < 3) this.db.exec(`
+        CREATE TABLE profile_media (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK(kind IN ('photo','biodata')),
+          position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 4),
+          mime_type TEXT NOT NULL,
+          content BLOB NOT NULL,
+          fingerprint TEXT NOT NULL,
+          uploaded_at INTEGER NOT NULL,
+          CHECK(
+            (kind='photo' AND mime_type='image/jpeg' AND length(content) BETWEEN 1 AND 2097152) OR
+            (kind='biodata' AND mime_type='application/pdf' AND position=0 AND length(content) BETWEEN 1 AND 5242880)
+          ),
+          UNIQUE(candidate_id,kind,fingerprint)
+        ) STRICT;
+        CREATE INDEX profile_media_by_position ON profile_media(candidate_id,kind,position);
+        CREATE UNIQUE INDEX one_biodata_per_profile ON profile_media(candidate_id) WHERE kind='biodata';
+        PRAGMA user_version = 3;
+      `);
     });
   }
 
   close() { this.db.close(); }
-  transaction(fn) {
-    this.db.exec("BEGIN IMMEDIATE");
+  transaction(fn, { readOnly = false } = {}) {
+    this.db.exec(readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
     try { const result = fn(); this.db.exec("COMMIT"); return result; }
     catch (error) { this.db.exec("ROLLBACK"); throw error; }
   }
@@ -95,6 +117,12 @@ export class IshaanStore {
     if (row && row.window_start + RATE_MS > now && row.count >= maximum) fail(429, "rate_limited");
     if (!row || row.window_start + RATE_MS <= now) this.db.prepare("INSERT INTO rate_limits VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,count=1").run(key, now);
     else this.db.prepare("UPDATE rate_limits SET count=count+1 WHERE key=?").run(key);
+  }
+  rateMediaUpload(actorId) {
+    this.transaction(() => {
+      this.rate("media:all", 120);
+      this.rate(`media:account:${actorId}`, 30);
+    });
   }
   requestOtp(input, ip = "local") {
     this.assertDev();
@@ -194,7 +222,10 @@ export class IshaanStore {
   publicProfile(data) {
     // Pick known profile fields rather than ever returning account/auth records or arbitrary JSON.
     const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
-    return Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+    const projection = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+    const primary = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND position=0").get(data.id);
+    if (primary) projection.primaryPhotoId = primary.id;
+    return projection;
   }
   listProfiles(actorId, query = {}) {
     this.requireMember(actorId);
@@ -202,12 +233,94 @@ export class IshaanStore {
     const profiles = searchProfiles(state, filters, q);
     return { items: profiles.slice(offset, offset + limit).map((p) => this.publicProfile(p)), total: profiles.length, limit, offset };
   }
-  getProfile(actorId, id) {
+  visibleProfile(actorId, id) {
     this.requireMember(actorId);
-    const state = this.state(actorId, id), profile = state.profiles.find((p) => p.id === id);
-    const linked = owner(state, id)?.id === actorId || state.grants.some((g) => g.accountId === actorId && g.candidateId === id && g.status === "approved");
-    if (!profile || (profile.status !== "active" && !linked)) fail(404, "not_found");
+    const row = this.db.prepare(`
+      SELECT p.owner_id, p.status, p.data, g.level
+      FROM profiles p
+      LEFT JOIN grants g ON g.candidate_id=p.id AND g.account_id=? AND g.status='approved'
+      WHERE p.id=? AND (p.status='active' OR p.owner_id=? OR g.level IS NOT NULL)
+    `).get(actorId, id, actorId);
+    if (!row) fail(404, "not_found");
+    return row;
+  }
+  getProfile(actorId, id) {
+    const row = this.visibleProfile(actorId, id);
+    const profile = parse(row.data), state = this.state(actorId, id);
     return { profile: this.publicProfile(profile), recipients: profile.status === "active" ? recipients(state, id).map((a) => this.participant(state, a.id, id)) : [] };
+  }
+  authorizeMediaEdit(actorId, candidateId, kind = "photo") {
+    const profile = this.visibleProfile(actorId, candidateId);
+    if (profile.owner_id !== actorId && (kind !== "photo" || profile.level !== "full")) fail(403, "permission");
+  }
+  mediaManifest(candidateId) {
+    const rows = this.db.prepare(`
+      SELECT id,kind,mime_type AS mimeType,length(content) AS size,uploaded_at AS uploadedAt
+      FROM profile_media WHERE candidate_id=? ORDER BY position,id
+    `).all(candidateId);
+    const manifest = { photos: [], biodata: null };
+    for (const { kind, ...metadata } of rows) {
+      metadata.uploadedAt = new Date(metadata.uploadedAt).toISOString();
+      if (kind === "photo") manifest.photos.push(metadata);
+      else manifest.biodata = metadata;
+    }
+    return manifest;
+  }
+  listMedia(token, candidateId) {
+    return this.transaction(() => {
+      this.visibleProfile(this.authenticate(token), candidateId);
+      return this.mediaManifest(candidateId);
+    }, { readOnly: true });
+  }
+  getMedia(token, candidateId, fileId) {
+    const row = this.transaction(() => {
+      this.visibleProfile(this.authenticate(token), candidateId);
+      return this.db.prepare("SELECT mime_type AS mimeType, content FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
+    }, { readOnly: true });
+    if (!row) fail(404, "not_found");
+    const { content, mimeType } = row;
+    return { mimeType, data: Buffer.from(content.buffer, content.byteOffset, content.byteLength).toString("base64") };
+  }
+  storeMedia(token, candidateId, kind, content) {
+    return this.transaction(() => {
+      this.authorizeMediaEdit(this.authenticate(token), candidateId, kind);
+      const fingerprint = digest(content);
+      const duplicate = this.db.prepare("SELECT 1 FROM profile_media WHERE candidate_id=? AND kind=? AND fingerprint=?").get(candidateId, kind, fingerprint);
+      if (duplicate) return this.mediaManifest(candidateId);
+      let position = 0;
+      if (kind === "photo") {
+        position = this.db.prepare("SELECT count(*) AS size FROM profile_media WHERE candidate_id=? AND kind='photo'").get(candidateId).size;
+        if (position >= MAX_PROFILE_PHOTOS) fail(409, "photo_limit");
+      } else {
+        this.db.prepare("DELETE FROM profile_media WHERE candidate_id=? AND kind='biodata'").run(candidateId);
+      }
+      const mimeType = kind === "photo" ? "image/jpeg" : "application/pdf";
+      this.db.prepare(`
+        INSERT INTO profile_media(id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at)
+        VALUES (?,?,?,?,?,?,?,?)
+      `).run(randomUUID(), candidateId, kind, position, mimeType, content, fingerprint, this.now());
+      return this.mediaManifest(candidateId);
+    });
+  }
+  changeMedia(token, candidateId, fileId, input) {
+    object(input, ["action"]);
+    const action = oneOf(input.action, ["remove", "makePrimary"], "action");
+    return this.transaction(() => {
+      const actorId = this.authenticate(token);
+      this.authorizeMediaEdit(actorId, candidateId);
+      const file = this.db.prepare("SELECT kind FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
+      if (!file) fail(404, "not_found");
+      this.authorizeMediaEdit(actorId, candidateId, file.kind);
+      if (action === "remove") this.db.prepare("DELETE FROM profile_media WHERE id=?").run(fileId);
+      else if (file.kind !== "photo") fail(400, "validation", ["action"]);
+      if (file.kind === "photo") {
+        const photoIds = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND id<>? ORDER BY position,id").all(candidateId, fileId).map((photo) => photo.id);
+        if (action === "makePrimary") photoIds.unshift(fileId);
+        const reorder = this.db.prepare("UPDATE profile_media SET position=? WHERE id=?");
+        photoIds.forEach((id, position) => reorder.run(position, id));
+      }
+      return this.mediaManifest(candidateId);
+    });
   }
   participant(state, accountId, candidateId) {
     const account = state.accounts.find((a) => a.id === accountId), profile = state.profiles.find((p) => p.id === candidateId);

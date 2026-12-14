@@ -77,6 +77,7 @@ const emptyState = () => ({
   hasMorePings: false,
   detail: null,
   interest: null,
+  mediaScope: 0,
 });
 const safeError = (error) => ({
   code:
@@ -114,10 +115,15 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     client.clearSession();
     createKeys.clear();
     sendKeys.clear();
-    state = { ...emptyState(), error };
+    state = { ...emptyState(), error, mediaScope: state.mediaScope + 1 };
     for (const listener of listeners) listener();
   };
-  const clearPrivateViews = () =>
+  const authorityIsCurrent = (generation, scope) =>
+    generation === epoch && scope === state.mediaScope;
+  // A 401 invalidates the same login even if a newer view has replaced the one
+  // that started the request. A different login always has a different epoch.
+  const loginRejected = (error, generation) => generation === epoch && error?.status === 401;
+  const clearPrivateViews = (changes = {}) =>
     emit({
       profiles: [],
       total: 0,
@@ -126,6 +132,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       hasMorePings: false,
       detail: null,
       interest: null,
+      mediaScope: state.mediaScope + 1,
+      ...changes,
     });
   const meFields = (me) => {
     if (
@@ -149,47 +157,38 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     };
   };
   async function dashboard(generation, query = state.query) {
-    const me = await client.me();
-    if (generation !== epoch) return null;
-    const fields = meFields(me);
-    // Apply current authority before loading secondary views. A failed list request
-    // must never leave a revoked grant or its formerly visible profile on screen.
-    emit({
-      ...fields,
-      phase: "ready",
-      challenge: null,
-      profiles: [],
-      total: 0,
-      saved: [],
-      pings: [],
-      hasMorePings: false,
-      detail: null,
-      interest: null,
-    });
-    const [profiles, saved, pings] = await Promise.all([
-      me.membership === "member"
-        ? client.listProfiles(query)
-        : { items: [], total: 0 },
-      me.membership === "member" ? client.listSaved() : { items: [] },
-      client.listPings({ limit: 20, offset: 0 }),
-    ]);
-    if (generation !== epoch) return null;
-    if (![profiles.items, saved.items, pings.items].every(Array.isArray))
-      throw failure("invalid_response");
-    emit({
-      ...fields,
-      phase: "ready",
-      challenge: null,
-      profiles: profiles.items,
-      total: profiles.total,
-      query,
-      saved: saved.items,
-      pings: pings.items,
-      hasMorePings: pings.items.length === 20,
-      detail: null,
-      interest: null,
-    });
-    return me;
+    let scope = state.mediaScope;
+    try {
+      const me = await client.me();
+      if (!authorityIsCurrent(generation, scope)) return null;
+      const fields = meFields(me);
+      // Apply current authority before reading secondary views. A media request can
+      // discover lost access while these reads are pending, even under the same login.
+      scope++;
+      clearPrivateViews({ ...fields, phase: "ready", challenge: null });
+      const [profiles, saved, pings] = await Promise.all([
+        me.membership === "member"
+          ? client.listProfiles(query)
+          : { items: [], total: 0 },
+        me.membership === "member" ? client.listSaved() : { items: [] },
+        client.listPings({ limit: 20, offset: 0 }),
+      ]);
+      if (!authorityIsCurrent(generation, scope)) return null;
+      if (![profiles.items, saved.items, pings.items].every(Array.isArray))
+        throw failure("invalid_response");
+      emit({
+        profiles: profiles.items,
+        total: profiles.total,
+        query,
+        saved: saved.items,
+        pings: pings.items,
+        hasMorePings: pings.items.length === 20,
+      });
+      return me;
+    } catch (error) {
+      if (!authorityIsCurrent(generation, scope) && !loginRejected(error, generation)) return null;
+      throw error;
+    }
   }
   async function recover(error, generation) {
     if (generation !== epoch) return;
@@ -197,21 +196,33 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       wipe(safeError(error));
       return;
     }
+    let scope = state.mediaScope;
     if (error?.status === 403 || error?.status === 404) {
-      clearPrivateViews();
-      emit({ represented: [], grants: [], selectedCandidateId: "" });
+      scope++;
+      clearPrivateViews({ membership: "setup", represented: [], grants: [], selectedCandidateId: "" });
       try {
         const me = await client.me();
-        if (generation === epoch) emit(meFields(me));
+        if (authorityIsCurrent(generation, scope)) emit(meFields(me));
       } catch (next) {
-        if (generation !== epoch) return;
-        if (next?.status === 401) {
+        if (loginRejected(next, generation)) {
           wipe(safeError(next));
           return;
         }
       }
     }
-    if (generation === epoch) emit({ error: safeError(error) });
+    if (authorityIsCurrent(generation, scope)) emit({ error: safeError(error) });
+  }
+  async function scopedRead(generation, request, apply) {
+    const scope = state.mediaScope;
+    try {
+      const result = await request();
+      if (!authorityIsCurrent(generation, scope)) return null;
+      apply(result);
+      return result;
+    } catch (error) {
+      if (!authorityIsCurrent(generation, scope) && !loginRejected(error, generation)) return null;
+      throw error;
+    }
   }
   async function run(work, authenticated = true) {
     if (state.busy) return null;
@@ -242,6 +253,52 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       await recover(error, generation);
       if (generation === epoch && error?.status !== 401)
         emit({ error: { code: "refresh_failed", fields: [] } });
+    }
+  }
+  function updatePrimaryPhoto(candidateId, primaryPhotoId) {
+    const project = (profile) =>
+      profile.id === candidateId ? { ...profile, primaryPhotoId } : profile;
+    emit({
+      profiles: state.profiles.map(project),
+      saved: state.saved.map(project),
+      represented: state.represented.map((entry) => ({
+        ...entry,
+        profile: project(entry.profile),
+      })),
+      detail: state.detail && { ...state.detail, profile: project(state.detail.profile) },
+    });
+  }
+  async function mediaRequest(work, { candidateId, item = false, write = false } = {}) {
+    if (state.phase !== "ready" || !client.hasSession())
+      throw failure("authentication_required");
+    const generation = epoch;
+    const scope = state.mediaScope;
+    const current = () => authorityIsCurrent(generation, scope);
+    try {
+      const result = await work();
+      if (!current()) throw failure("authentication_superseded");
+      if (write) updatePrimaryPhoto(candidateId, result.photos[0]?.id);
+      return result;
+    } catch (error) {
+      if (loginRejected(error, generation)) {
+        await recover(error, generation);
+        throw error;
+      }
+      if (!current()) throw failure("authentication_superseded");
+      if (error?.status === 404 && item) {
+        // A file can be removed while the profile is still visible. Recheck only
+        // that profile before invalidating the rest of the signed-in views.
+        try {
+          await client.getProfile(candidateId);
+        } catch (next) {
+          if (!current() && !loginRejected(next, generation)) throw failure("authentication_superseded");
+          if ([401, 403, 404].includes(next?.status)) await recover(next, generation);
+          else clearPrivateViews();
+        }
+      } else if ([403, 404].includes(error?.status)) {
+        await recover(error, generation);
+      }
+      throw error;
     }
   }
   const session = {
@@ -314,31 +371,33 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       }, false),
     refresh: () => run((generation) => dashboard(generation)),
     search: (query = {}) =>
-      run(async (generation) => {
+      run((generation) => {
         const next = { limit: 20, offset: 0, ...query };
-        const result = await client.listProfiles(next);
-        if (generation === epoch)
-          emit({ profiles: result.items, total: result.total, query: next });
-        return result;
+        return scopedRead(generation, () => client.listProfiles(next), (result) =>
+          emit({ profiles: result.items, total: result.total, query: next }),
+        );
       }),
     openProfile: (id) =>
-      run(async (generation) => {
+      run((generation) => {
         emit({ detail: null, interest: null });
-        const result = await client.getProfile(id);
-        if (generation === epoch) emit({ detail: result });
-        return result;
+        return scopedRead(generation, () => client.getProfile(id), (detail) => emit({ detail }));
       }),
+    previewBiodata: (data) => mediaRequest(() => client.previewBiodata(data)),
+    getProfileMedia: (id) =>
+      mediaRequest(() => client.getProfileMedia(id), { candidateId: id }),
+    getMediaFile: (id, fileId) =>
+      mediaRequest(() => client.getMediaFile(id, fileId), { candidateId: id, item: true }),
+    uploadProfileMedia: (id, kind, data) =>
+      mediaRequest(() => client.uploadProfileMedia(id, kind, data), { candidateId: id, write: true }),
+    updateProfileMedia: (id, fileId, action) =>
+      mediaRequest(() => client.updateProfileMedia(id, fileId, action), { candidateId: id, item: true, write: true }),
     openInterest: (id) =>
-      run(async (generation) => {
+      run((generation) => {
         emit({ interest: null });
-        if (!state.selectedCandidateId)
+        const from = state.selectedCandidateId;
+        if (!from)
           throw failure("candidate_or_approved_link_required");
-        const result = await client.interestContext(
-          id,
-          state.selectedCandidateId,
-        );
-        if (generation === epoch) emit({ interest: result });
-        return result;
+        return scopedRead(generation, () => client.interestContext(id, from), (interest) => emit({ interest }));
       }),
     saveProfile: (draft, id) =>
       run(async (generation) => {
@@ -378,18 +437,15 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     toggleSaved: (id, saved) =>
       run(async (generation) => {
         const result = await client.setSaved(id, saved);
-        const list = await client.listSaved();
-        if (generation === epoch) emit({ saved: list.items });
+        if (generation === epoch)
+          await scopedRead(generation, () => client.listSaved(), (list) => emit({ saved: list.items }));
         return result;
       }),
     loadPings: (append = false) =>
-      run(async (generation) => {
-        const result = await client.listPings({
-          limit: 20,
-          offset: append ? state.pings.length : 0,
-        });
-        if (generation === epoch)
-          emit({
+      run((generation) => scopedRead(
+        generation,
+        () => client.listPings({ limit: 20, offset: append ? state.pings.length : 0 }),
+        (result) => emit({
             pings: append
               ? [
                   ...new Map(
@@ -401,9 +457,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
                 ]
               : result.items,
             hasMorePings: result.items.length === 20,
-          });
-        return result;
-      }),
+          }),
+      )),
     sendInterest: ({ recipientId, templateId }) =>
       run(async (generation) => {
         const context = state.interest;

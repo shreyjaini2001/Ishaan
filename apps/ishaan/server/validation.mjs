@@ -12,8 +12,7 @@ export class ApiError extends Error {
 export const fail = (status, code, fields) => { throw new ApiError(status, code, fields); };
 export function object(value, allowed) {
   if (!value || Array.isArray(value) || typeof value !== "object") fail(400, "invalid_body");
-  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unknown.length) fail(400, "unknown_fields", unknown);
+  if (Object.keys(value).some((key) => !allowed.includes(key))) fail(400, "unknown_fields");
   return value;
 }
 export function text(value, field, { required = false, max = 120 } = {}) {

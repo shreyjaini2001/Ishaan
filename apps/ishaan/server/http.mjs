@@ -1,6 +1,13 @@
 import { createServer } from "node:http";
-import { IshaanStore } from "./store.mjs";
-import { ApiError, fail } from "./validation.mjs";
+import { IshaanStore, SCHEMA_VERSION } from "./store.mjs";
+import { ApiError, fail, object } from "./validation.mjs";
+import { readBiodataSuggestions } from "./biodata-extraction.mjs";
+import {
+  biodataPreviewInput,
+  cleanProfilePhoto,
+  MAX_MEDIA_JSON_BYTES,
+  mediaUploadInput,
+} from "./profile-media.mjs";
 
 const DEFAULT_ORIGINS = ["http://localhost:8081", "http://127.0.0.1:8081", "http://localhost:3717", "http://127.0.0.1:3717"];
 const loopback = (host) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(host);
@@ -8,14 +15,15 @@ const loopbackOrigin = (value) => {
   try { const url = new URL(value); return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.origin === value; }
   catch { return false; }
 };
-async function readJson(request) {
+async function readJson(request, maxBytes = 64 * 1024) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] ?? "")) fail(415, "json_required");
   const length = Number(request.headers["content-length"]);
-  if (length > 64 * 1024) fail(413, "body_too_large");
+  if (length > maxBytes) fail(413, "body_too_large");
   let size = 0, chunks = [];
-  for await (const chunk of request) {
+  // Stop consuming oversized streams without destroying the socket before sending the error.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 64 * 1024) fail(413, "body_too_large");
+    if (size > maxBytes) fail(413, "body_too_large");
     chunks.push(chunk);
   }
   try {
@@ -25,11 +33,31 @@ async function readJson(request) {
   } catch (error) { if (error instanceof ApiError) throw error; fail(400, "invalid_json"); }
 }
 
+async function readMediaJson(request) {
+  const deadline = setTimeout(() => request.destroy(), 10_000).unref();
+  try {
+    return await readJson(request, MAX_MEDIA_JSON_BYTES);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 /** Independent of Expo and its demo actor switcher. All mutation actors derive from bearer sessions. */
 export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, seed = false, now, allowedOrigins = DEFAULT_ORIGINS } = {}) {
   if (process.env.NODE_ENV === "production") throw new Error("This development API is not enabled for production. Configure real authentication and deployment first.");
   if (!Array.isArray(allowedOrigins) || allowedOrigins.some((origin) => !loopbackOrigin(origin))) throw new Error("Only explicit loopback development origins are allowed.");
   const origins = new Set(allowedOrigins), store = new IshaanStore({ dbPath, allowDevAuth, seed, now });
+  let mediaInFlight = 0;
+  async function runMediaUpload(actorId, work) {
+    if (mediaInFlight >= 3) fail(429, "rate_limited");
+    store.rateMediaUpload(actorId);
+    mediaInFlight++;
+    try {
+      await work();
+    } finally {
+      mediaInFlight--;
+    }
+  }
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000, maxHeaderSize: 8192 }, async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -54,7 +82,7 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       }
       const url = new URL(request.url, "http://localhost"), path = url.pathname, method = request.method;
       const query = Object.fromEntries(url.searchParams);
-      if (method === "GET" && path === "/api/health") { json(200, { ok: true, mode: "local-development", authentication: allowDevAuth ? "development-otp-no-sms" : "disabled", schemaVersion: 2 }); return; }
+      if (method === "GET" && path === "/api/health") { json(200, { ok: true, mode: "local-development", authentication: allowDevAuth ? "development-otp-no-sms" : "disabled", schemaVersion: SCHEMA_VERSION }); return; }
       if (method === "POST" && path === "/api/dev/otp/request") { json(200, store.requestOtp(await readJson(request), request.socket.remoteAddress)); return; }
       if (method === "POST" && path === "/api/dev/otp/verify") { json(200, store.verifyOtp(await readJson(request), request.socket.remoteAddress)); return; }
       const auth = request.headers.authorization ?? "";
@@ -66,6 +94,43 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
       if (method === "GET" && path === "/api/profiles") { json(200, store.listProfiles(actorId, query)); return; }
       if (method === "POST" && path === "/api/profiles") { json(201, store.createProfile(actorId, await readJson(request), key)); return; }
+      if (method === "POST" && path === "/api/biodata/preview") {
+        object(query, []);
+        await runMediaUpload(actorId, async () => {
+          const bytes = biodataPreviewInput(await readMediaJson(request));
+          store.authenticate(token);
+          const preview = await readBiodataSuggestions(bytes);
+          if (response.destroyed) return;
+          store.authenticate(token);
+          json(200, preview);
+        });
+        return;
+      }
+      const media = path.match(/^\/api\/profiles\/([^/]+)\/media(?:\/([^/]+))?$/);
+      if (media) {
+        const [, candidateId, fileId] = media;
+        object(query, []);
+        if (method === "GET" && !fileId) { json(200, store.listMedia(token, candidateId)); return; }
+        if (method === "GET" && fileId) { json(200, store.getMedia(token, candidateId, fileId)); return; }
+        if (method === "PATCH" && fileId) {
+          store.authorizeMediaEdit(actorId, candidateId);
+          const input = await readJson(request);
+          json(200, store.changeMedia(token, candidateId, fileId, input));
+          return;
+        }
+        if (method === "POST" && !fileId) {
+          store.authorizeMediaEdit(actorId, candidateId);
+          await runMediaUpload(actorId, async () => {
+            const { kind, bytes } = mediaUploadInput(await readMediaJson(request));
+            store.authorizeMediaEdit(store.authenticate(token), candidateId, kind);
+            const content = kind === "photo" ? await cleanProfilePhoto(bytes) : bytes;
+            if (kind === "biodata") await readBiodataSuggestions(bytes);
+            if (response.destroyed) return;
+            json(201, store.storeMedia(token, candidateId, kind, content));
+          });
+          return;
+        }
+      }
       const interestContext = path.match(/^\/api\/profiles\/([^/]+)\/interest-context$/);
       if (interestContext && method === "GET") { json(200, store.interestContext(actorId, interestContext[1], query)); return; }
       const profile = path.match(/^\/api\/profiles\/([^/]+)$/);
@@ -85,7 +150,9 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (ping && method === "POST") { json(200, store.respond(actorId, ping[1], await readJson(request))); return; }
       fail(404, "not_found");
     } catch (error) {
+      if (response.destroyed || response.writableEnded) return;
       const known = error instanceof ApiError;
+      if (!request.complete) response.setHeader("Connection", "close");
       // Never echo SQL, paths, tokens, input bodies or account contacts in errors/logs.
       json(known ? error.status : 500, { error: { code: known ? error.code : "internal_error", ...(known && error.fields ? { fields: error.fields } : {}) } });
     }

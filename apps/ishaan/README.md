@@ -2,7 +2,7 @@
 
 A Hindi/English Porwad Jain matchmaking prototype built with Expo, React Native, and React Native Web. One source tree serves web, Android, and iPhone. The interface uses photo-left candidate cards, named family contacts, and a separate identity for every representative.
 
-The website and native UI offer a fictional demo and a separate connected development mode. The [development API](server/README.md) provides durable SQLite storage and server-enforced sessions, profile permissions, private bookmarks, and interest rules. Connected mode uses this service deliberately; it never imports local demo information. Verification is explicitly simulated and local only. All seeded people and illustrated portraits are fictional. The real family PDFs used for requirements work are not in this project.
+The website and native UI offer a fictional demo and a separate connected development mode. The [development API](server/README.md) stores profiles, photos, biodatas, private bookmarks, and interests in SQLite and enforces session and profile permissions. Connected mode uses this service deliberately and keeps its data separate from the demo. Verification is explicitly simulated and local only. All seeded people and illustrated portraits are fictional. The real family PDFs used for requirements work are kept outside this repository.
 
 ## Run
 
@@ -33,7 +33,7 @@ npm run test:server
 
 1. Choose English or Hindi. Explore the fictional candidates; open a profile and download its example biodata.
 2. Search `ISH-1002`, a name, or a former WhatsApp ID. Try `women in Pune aged 25 to 32` or `पुणे में 25 से 32 साल की लड़की`. This is a finite local parser, with unsupported terms flagged. Conventional filters include age, height, city, parivaar, marital status, work type, and education.
-3. Open **My profiles** to create a profile or resume a draft. Choose a demo portrait or add photos, attach a PDF, and enter the fields manually. Height accepts centimetres or feet/inches; work city is separate from residence. Use the displayed UI demo code `123456` for mobile/optional email. Published contacts are entered explicitly with a country prefix, named relationship, WhatsApp availability, and one preferred contact. PDFs are attached and downloaded; extraction is not implemented.
+3. Open **My profiles** to create a profile or resume a draft. Choose a demo portrait or add photos, attach a PDF, and enter the fields manually. Height accepts centimetres or feet/inches; work city is separate from residence. Use the displayed UI demo code `123456` for mobile/optional email. Published contacts are entered explicitly with a country prefix, named relationship, WhatsApp availability, and one preferred contact. The demo attaches and downloads PDFs. Use connected mode for text suggestions.
 4. Add a parent/relative access request. Approve it as the candidate, then use **Switch demo member** to try reader, restricted, or full access. This switcher is a testing tool with no real authentication.
 5. Send a template interest to a named candidate or representative. Switch members to compare private candidate exchanges with representative activity. Each side of a candidate pair shares three outgoing pings across all representatives. A decline closes further outreach in this prototype.
 6. Open **Family circle** and explore Aarav to Ananya. Their path passes through Aarav's mother, her brother, his wife, her sister, and Ananya. Reported links and family-friend introductions are separately opt-in. Add a relative to record an unconfirmed link.
@@ -58,19 +58,21 @@ Start `npm run web` in a second terminal. On the localhost website, open **Setti
 
 Connected mode supports discovery/filters, private saved profiles, profile creation/editing, family approvals, publication, and interest inboxes. An unsigned helper may prepare a memory-only draft; the candidate signs in and saves it paused. A parent/relative signs in separately and requests access using the candidate's Ishaan ID. The candidate can approve the requested relationship and access level and publish the paused profile in one action. Sign out and sign back in to change people; the candidate selector changes whom the signed-in person represents, never who is signed in.
 
+When filling in a profile as a candidate, choose a text PDF to review suggested fields. Check the fields you want to apply, correct them in the form, and save. Use **My profiles → Manage photos & biodata** to choose the main photo and attach the original PDF for eligible members to download. Attaching an original requires the candidate's explicit review and sharing action. Up to five photos and one original PDF are stored per profile. Scans and ambiguous layouts can still be entered manually. [Phase four walkthrough](../../project-docs/phase-four.md)
+
 Interest previews show the authenticated sender, named recipient, exact audience, and shared remaining allowance. The server enforces these again when sending. Logout clears private UI data immediately, revokes the server session, and requires fresh verification. A session expiry also clears cached views. Former representatives retain their own historical exchanges, without delegated edit/send rights or candidate-private conversations. A network retry after uncertain delivery reuses its request key; a failed screen refresh after a confirmed write does not repeat that write.
 
-`src/api-client.mjs` provides the HTTP adapter; `src/connected-session.mjs` manages the in-memory authenticated workspace. `logout()` revokes the server session; `clearSession()` clears only local memory. The hosted private Site explains this local workflow; it cannot connect to the loopback development service from its remote origin. Native simulators use the same screens, with loopback forwarding where needed. Browser/device behavior still requires manual review.
+`src/api-client.mjs` provides the HTTP adapter; `src/connected-session.mjs` manages the in-memory authenticated workspace. `logout()` revokes the server session; `clearSession()` clears only local memory. The hosted private Site explains this local workflow. Native simulators use the same screens, with loopback forwarding where needed.
 
 ## Before live member use
 
 The standalone demo's state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Connected mode uses authenticated server sessions and candidate approval, but its development code does not prove ownership of a real phone. Live OTP/email/Google providers, account recovery, and hosted infrastructure are still required before real member use.
 
-The local API now persists profiles, grants, sessions, and interests; allocates stable IDs; and enforces the ping allowance transactionally. Production integration still needs provider-backed identity, a deployed service, controlled files, durable relationship/alias records, notifications, operational safeguards, and consistent authorization for every export/download. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts but cannot edit candidate verification identity.
+The local API now persists profiles, grants, sessions, interests, photos and biodatas. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, durable relationship and alias records, notifications, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
 
-Connected mode currently uses reviewed text fields and illustrated portraits. Photo/PDF storage, extraction/OCR, live AI search, real notifications, support delivery, matchmaker assignments, catalogue mutation after review, and durable family graph records are not connected to the service. Demo review-desk approvals only update local request status. The demo parser must eventually be replaced by validated structured queries without reintroducing excluded complexion/weight criteria. Income, Manglik status, and parent portraits remain undecided.
+OCR for scans and photographed forms, live AI search, notifications, support delivery, matchmaker assignments, catalogue mutation after review, and durable family graph records remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
 
-Uploads are held as local data and subject to device/browser storage limits (PDF up to 3 MB, up to five photos with a per-photo encoded-size limit). A storage warning is shown on failure; this is not a durable document store. Original uploaded PDFs retain their content and language. Generated fictional PDFs currently use English text.
+Demo uploads are held in device storage, with a 3 MiB PDF limit. The local development API accepts PDFs up to 5 MiB and JPEG or PNG photos up to 2 MiB each. Original attached PDFs retain their content and language. Generated fictional PDFs use English text.
 
 ## Source guide
 
@@ -87,6 +89,7 @@ Uploads are held as local data and subject to device/browser storage limits (PDF
 | `src/domain.mjs` | Shared local model, search, permissions, ping and graph rules |
 | `src/i18n.ts` | English/Hindi interface strings and relationship labels |
 | `src/ui.tsx` | Shared controls and fictional SVG portraits |
+| `src/connected-media.tsx` | Signed-in photo gallery, file controls, and field suggestions for review |
 | `src/media.ts` | Platform-specific picker and download/share adapters |
 | `src/biodata.mjs` | Clearly marked fictional PDF examples |
 | `tests/domain.test.mjs` | Domain acceptance tests |
@@ -96,6 +99,6 @@ The narrowly scoped minimatch override applies only to Expo's fingerprint depend
 
 ## Verification
 
-TypeScript and domain acceptance checks are provided by the commands above. Browser/device interaction must still be reviewed: the browser automation host was unavailable during this implementation. Native bundle exports establish bundling compatibility only, not device behavior or store readiness.
+TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/phase-four.md). Native bundle exports establish bundling compatibility. Physical device and store release checks remain separate.
 
 The private web deployment uses `.openai/hosting.json` and the Sites source/package workflow. `dist`, dependencies, generated native exports, environment files, and local runtime state are excluded from source control.

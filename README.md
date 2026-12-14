@@ -22,5 +22,6 @@ The application README explains local service setup and validation. GitHub Actio
 - [Team roles and review process](project-docs/team.md)
 - [Phase two scope and implementation status](project-docs/phase-two.md)
 - [Phase three connected member journeys](project-docs/phase-three.md)
+- [Phase four photos and biodata review](project-docs/phase-four.md)
 
 The priority is searchable biodata and candidate-approved family management. The family network grows from confirmed member information. The historical community telephone directory, address lookup, and mapping directions remain later work.
