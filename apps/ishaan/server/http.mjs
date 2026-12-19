@@ -92,6 +92,28 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (Array.isArray(key)) fail(400, "invalid_idempotency_key");
       if (method === "GET" && path === "/api/me") { json(200, store.me(actorId)); return; }
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
+      if (path.startsWith("/api/family/")) {
+        store.requireMember(actorId);
+        if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
+        if (method === "GET" && path === "/api/family/people") { json(200, store.family.listPeople(token, query)); return; }
+        if (method === "GET" && path === "/api/family/path") { json(200, store.family.findPath(token, query)); return; }
+        const person = path.match(/^\/api\/family\/people\/([^/]+)$/);
+        if (method === "GET" && person) { json(200, store.family.getPerson(token, person[1], query)); return; }
+        // Reading a streaming body creates a scheduling boundary. Recheck the bearer here,
+        // and again alongside all current workspace permissions inside the write transaction.
+        const familyBody = async () => {
+          object(query, []);
+          const input = await readJson(request);
+          store.requireMember(store.authenticate(token));
+          return input;
+        };
+        if (method === "POST" && path === "/api/family/people") { json(201, store.family.createPerson(token, await familyBody(), key)); return; }
+        if (method === "PATCH" && person) { json(200, store.family.updatePerson(token, person[1], await familyBody())); return; }
+        if (method === "POST" && path === "/api/family/relationships") { json(201, store.family.createRelationship(token, await familyBody(), key)); return; }
+        const decision = path.match(/^\/api\/family\/relationships\/([^/]+)\/decision$/);
+        if (method === "POST" && decision) { json(200, store.family.decideRelationship(token, decision[1], await familyBody())); return; }
+        fail(404, "not_found");
+      }
       if (method === "GET" && path === "/api/profiles") { json(200, store.listProfiles(actorId, query)); return; }
       if (method === "POST" && path === "/api/profiles") { json(201, store.createProfile(actorId, await readJson(request), key)); return; }
       if (method === "POST" && path === "/api/biodata/preview") {

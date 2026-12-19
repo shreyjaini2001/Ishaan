@@ -20,6 +20,8 @@ import {
 } from "./ui";
 import { ProfileForm } from "./forms";
 import { ConnectedMedia, ConnectedPortrait } from "./connected-media";
+import { ConnectedFamily } from "./connected-family";
+import { familyTr } from "./family-i18n";
 import { connectedTr } from "./connected-i18n";
 import { relationshipLabel } from "./i18n";
 import { ageAt, families } from "./domain.mjs";
@@ -52,6 +54,7 @@ export default function ConnectedApp({
   const { width } = useWindowDimensions();
   const wide = width >= 860;
   const [tab, setTab] = useState("discover");
+  const [familyCandidateId, setFamilyCandidateId] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -146,6 +149,7 @@ export default function ConnectedApp({
     setNotice("");
     setFilterOpen(false);
     setTab("discover");
+    setFamilyCandidateId("");
     lastAction.current = null;
   }
   useEffect(() => {
@@ -560,7 +564,7 @@ export default function ConnectedApp({
         {isReady && (
           <View style={ui.wrap}>
             {(isMember
-              ? ["discover", "saved", "interests", "profiles"]
+              ? ["discover", "saved", "family", "interests", "profiles"]
               : ["profiles", "interests"]
             ).map((key) => (
               <Pill
@@ -568,6 +572,7 @@ export default function ConnectedApp({
                 active={tab === key}
                 onPress={() => {
                   setTab(key);
+                  if (key === "family") setFamilyCandidateId("");
                   setNotice("");
                   if (key === "interests") run(() => session.loadPings());
                 }}
@@ -733,6 +738,7 @@ export default function ConnectedApp({
                 }))}
                 onChange={(id: string) => {
                   setRecipientId("");
+                  setFamilyCandidateId("");
                   lastAction.current = null;
                   session.chooseCandidate(id);
                 }}
@@ -1028,6 +1034,17 @@ export default function ConnectedApp({
               <Txt style={ui.small}>{t("signOutHelp")}</Txt>
             </>
           )}
+          {isMember && tab === "family" && current && (
+            <ConnectedFamily
+              key={`${state.account.id}:${mediaScope}:${state.selectedCandidateId}:${familyCandidateId}`}
+              session={session}
+              scope={mediaScope}
+              accountId={state.account.id}
+              workspace={current}
+              initialCandidateId={familyCandidateId}
+              lang={lang}
+            />
+          )}
           <Txt style={ui.small}>{t("unavailableCapabilities")}</Txt>
         </View>
       </ScrollView>
@@ -1242,6 +1259,13 @@ export default function ConnectedApp({
       >
         {isMember && state.detail && (
           <ProfileDetails profile={state.detail.profile} lang={lang} session={session} scope={mediaScope} />
+        )}
+        {isMember && state.detail && current && (
+          <Button variant="outline" icon="family" disabled={busy} onPress={() => {
+            setFamilyCandidateId(state.detail.profile.id);
+            session.closeDetail();
+            setTab("family");
+          }}>{familyTr(lang, "openFamily")}</Button>
         )}
         <ErrorNotice />
         {state.detail &&

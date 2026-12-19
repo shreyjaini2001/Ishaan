@@ -105,7 +105,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     epoch = 0;
   const listeners = new Set(),
     createKeys = new Map(),
-    sendKeys = new Map();
+    sendKeys = new Map(),
+    familyKeys = new Map();
   const emit = (changes) => {
     state = { ...state, ...changes };
     for (const listener of listeners) listener();
@@ -115,6 +116,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     client.clearSession();
     createKeys.clear();
     sendKeys.clear();
+    familyKeys.clear();
     state = { ...emptyState(), error, mediaScope: state.mediaScope + 1 };
     for (const listener of listeners) listener();
   };
@@ -301,6 +303,22 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       throw error;
     }
   }
+  async function createFamilyRecord(operation, input) {
+    const generation = epoch;
+    // Keep one key for an uncertain delivery. A confirmed write is complete even
+    // if the component's subsequent list/detail refresh fails.
+    const fingerprint = JSON.stringify([operation, input]);
+    if (!familyKeys.has(fingerprint)) familyKeys.set(fingerprint, requestId());
+    try {
+      const result = await mediaRequest(() => client[operation](input, familyKeys.get(fingerprint)));
+      if (generation === epoch) familyKeys.delete(fingerprint);
+      return result;
+    } catch (error) {
+      if (generation === epoch && error?.status >= 400 && error.status < 500)
+        familyKeys.delete(fingerprint);
+      throw error;
+    }
+  }
   const session = {
     getSnapshot: () => state,
     subscribe: (listener) => {
@@ -391,6 +409,15 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       mediaRequest(() => client.uploadProfileMedia(id, kind, data), { candidateId: id, write: true }),
     updateProfileMedia: (id, fileId, action) =>
       mediaRequest(() => client.updateProfileMedia(id, fileId, action), { candidateId: id, item: true, write: true }),
+    // Family results live only in the focused screen. Reuse the same authority
+    // boundary as private media so a late result cannot cross login/revocation.
+    listFamilyPeople: (query = {}) => mediaRequest(() => client.listFamilyPeople(query)),
+    getFamilyPerson: (id, query = {}) => mediaRequest(() => client.getFamilyPerson(id, query)),
+    createFamilyPerson: (input) => createFamilyRecord("createFamilyPerson", input),
+    updateFamilyPerson: (id, input) => mediaRequest(() => client.updateFamilyPerson(id, input)),
+    createFamilyRelationship: (input) => createFamilyRecord("createFamilyRelationship", input),
+    decideFamilyRelationship: (id, action) => mediaRequest(() => client.decideFamilyRelationship(id, action)),
+    findFamilyPath: (query) => mediaRequest(() => client.findFamilyPath(query)),
     openInterest: (id) =>
       run((generation) => {
         emit({ interest: null });

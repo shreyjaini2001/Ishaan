@@ -58,6 +58,8 @@ Start `npm run web` in a second terminal. On the localhost website, open **Setti
 
 Connected mode supports discovery/filters, private saved profiles, profile creation/editing, family approvals, publication, and interest inboxes. An unsigned helper may prepare a memory-only draft; the candidate signs in and saves it paused. A parent/relative signs in separately and requests access using the candidate's Ishaan ID. The candidate can approve the requested relationship and access level and publish the paused profile in one action. Sign out and sign back in to change people; the candidate selector changes whom the signed-in person represents, never who is signed in.
 
+The **Family** workspace records people and relationships in the local service. Search before adding a person, review the identifying context, and deliberately choose an existing record or add a separate one. Candidates and approved full managers can record relatives, including deceased people and unknown life status. Select the exact direction of a relationship and review who it describes before saving. Names in profile fields and PDFs do not create links. A candidate's management approval is separate from family-network confirmation. See the [phase five contract and walkthrough](../../project-docs/phase-five.md) for visibility, confirmation, and connection-search rules.
+
 When filling in a profile as a candidate, choose a text PDF to review suggested fields. Check the fields you want to apply, correct them in the form, and save. Use **My profiles → Manage photos & biodata** to choose the main photo and attach the original PDF for eligible members to download. Attaching an original requires the candidate's explicit review and sharing action. Up to five photos and one original PDF are stored per profile. Scans and ambiguous layouts can still be entered manually. [Phase four walkthrough](../../project-docs/phase-four.md)
 
 Interest previews show the authenticated sender, named recipient, exact audience, and shared remaining allowance. The server enforces these again when sending. Logout clears private UI data immediately, revokes the server session, and requires fresh verification. A session expiry also clears cached views. Former representatives retain their own historical exchanges, without delegated edit/send rights or candidate-private conversations. A network retry after uncertain delivery reuses its request key; a failed screen refresh after a confirmed write does not repeat that write.
@@ -68,9 +70,9 @@ Interest previews show the authenticated sender, named recipient, exact audience
 
 The standalone demo's state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Connected mode uses authenticated server sessions and candidate approval, but its development code does not prove ownership of a real phone. Live OTP/email/Google providers, account recovery, and hosted infrastructure are still required before real member use.
 
-The local API now persists profiles, grants, sessions, interests, photos and biodatas. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, durable relationship and alias records, notifications, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
+The local API now persists profiles, grants, sessions, interests, photos, biodatas, and recorded family connections. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, reviewed alias catalogues, notifications, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
 
-OCR for scans and photographed forms, live AI search, notifications, support delivery, matchmaker assignments, catalogue mutation after review, and durable family graph records remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
+OCR for scans and photographed forms, live AI search, notifications, support delivery, matchmaker assignments, catalogue mutation after review, person-account claims, duplicate merging, and steward review of unregistered relatives remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
 
 Demo uploads are held in device storage, with a 3 MiB PDF limit. The local development API accepts PDFs up to 5 MiB and JPEG or PNG photos up to 2 MiB each. Original attached PDFs retain their content and language. Generated fictional PDFs use English text.
 
@@ -90,6 +92,8 @@ Demo uploads are held in device storage, with a 3 MiB PDF limit. The local devel
 | `src/i18n.ts` | English/Hindi interface strings and relationship labels |
 | `src/ui.tsx` | Shared controls and fictional SVG portraits |
 | `src/connected-media.tsx` | Signed-in photo gallery, file controls, and field suggestions for review |
+| `src/connected-family.tsx` | Focused family records, relationship review, and bounded connection paths |
+| `src/family-i18n.ts` | English/Hindi family-workspace labels and directional relationship explanations |
 | `src/media.ts` | Platform-specific picker and download/share adapters |
 | `src/biodata.mjs` | Clearly marked fictional PDF examples |
 | `tests/domain.test.mjs` | Domain acceptance tests |
@@ -99,6 +103,6 @@ The narrowly scoped minimatch override applies only to Expo's fingerprint depend
 
 ## Verification
 
-TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/phase-four.md). Native bundle exports establish bundling compatibility. Physical device and store release checks remain separate.
+TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/phase-five.md). Native bundle exports establish bundling compatibility. Browser interaction, physical device and store release checks remain separate.
 
 The private web deployment uses `.openai/hosting.json` and the Sites source/package workflow. `dist`, dependencies, generated native exports, environment files, and local runtime state are excluded from source control.

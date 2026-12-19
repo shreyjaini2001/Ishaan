@@ -111,6 +111,11 @@ export function createApiClient({
   }
   const key = (id) => encodeURIComponent(id);
   const mediaPath = (id) => `/profiles/${key(id)}/media`;
+  const queryString = (values = {}) => new URLSearchParams(
+    Object.entries(values)
+      .filter(([, value]) => value !== undefined && value !== null && value !== "")
+      .map(([name, value]) => [name, String(value)]),
+  ).toString();
   return {
     hasSession: () => token !== null,
     clearSession: () => {
@@ -173,6 +178,18 @@ export function createApiClient({
         method: "PATCH",
         body: { action },
       }),
+    listFamilyPeople: (query = {}) => request(`/family/people?${queryString(query)}`),
+    getFamilyPerson: (id, query = {}) =>
+      request(`/family/people/${key(id)}?${queryString(query)}`),
+    createFamilyPerson: (input, requestId) =>
+      request("/family/people", { method: "POST", body: input, idempotencyKey: requestId }),
+    updateFamilyPerson: (id, input) =>
+      request(`/family/people/${key(id)}`, { method: "PATCH", body: input }),
+    createFamilyRelationship: (input, requestId) =>
+      request("/family/relationships", { method: "POST", body: input, idempotencyKey: requestId }),
+    decideFamilyRelationship: (id, action) =>
+      request(`/family/relationships/${key(id)}/decision`, { method: "POST", body: { action } }),
+    findFamilyPath: (query) => request(`/family/path?${queryString(query)}`),
     interestContext: (id, fromCandidateId) =>
       request(
         `/profiles/${key(id)}/interest-context?fromCandidateId=${key(fromCandidateId)}`,

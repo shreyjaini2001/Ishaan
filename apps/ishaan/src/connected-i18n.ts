@@ -159,8 +159,8 @@ const text: Record<string, readonly [string, string]> = {
     "यह खाता इस प्रोफ़ाइल के लिए रुचि नहीं भेज सकता।",
   ],
   unavailableCapabilities: [
-    "Email sign-in, live SMS, AI search, and the family graph are still in development.",
-    "ईमेल साइन-इन, वास्तविक SMS, AI खोज और पारिवारिक ग्राफ़ पर अभी काम चल रहा है।",
+    "Email sign-in, live SMS, AI search and person-account linking are still in development.",
+    "ईमेल साइन-इन, वास्तविक SMS, AI खोज और व्यक्ति को खाते से जोड़ने पर अभी काम चल रहा है।",
   ],
   servicePhoto: ["Illustrated development portrait", "विकास के लिए डेमो चित्र"],
   manageProfileFiles: ["Manage photos & biodata", "तस्वीरें और बायोडाटा संभालें"],

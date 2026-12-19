@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createInitialState, can, owner, relationFor, recipients, audience, sendPing, respond, searchProfiles, pairKey } from "../src/domain.mjs";
 import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profileInput, searchInput, pagination, MANAGER_RELATIONS, LEVELS } from "./validation.mjs";
+import { FamilyStore, migrateFamily, ensureCandidatePerson } from "./family-store.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -11,7 +12,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -25,6 +26,7 @@ export class IshaanStore {
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     this.migrate();
     if (seed) this.seed();
+    this.family = new FamilyStore(this);
   }
 
   migrate() {
@@ -80,6 +82,7 @@ export class IshaanStore {
         CREATE UNIQUE INDEX one_biodata_per_profile ON profile_media(candidate_id) WHERE kind='biodata';
         PRAGMA user_version = 3;
       `);
+      if (version < 4) migrateFamily(this);
     });
   }
 
@@ -104,6 +107,7 @@ export class IshaanStore {
         const data = { ...profile, contacts, demoOnly: true };
         this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(profile.id, account.id, profile.status, JSON.stringify(data), this.now());
         this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(profile.id, account.id);
+        ensureCandidatePerson(this, profile.id, account.id);
       }
       for (const g of state.grants) this.db.prepare("INSERT INTO grants(id,account_id,candidate_id,relation,level,status) VALUES (?,?,?,?,?,?)").run(g.id, g.accountId, g.candidateId, g.relation, g.level, g.status);
       this.db.prepare("UPDATE counters SET value=1007 WHERE name='candidate'").run();
@@ -416,6 +420,7 @@ export class IshaanStore {
       const profile = { ...data, id, demoOnly: true, updatedAt: new Date(now).toISOString().slice(0, 10) };
       this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(id, actorId, data.status, JSON.stringify(profile), now);
       this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(id, actorId);
+      ensureCandidatePerson(this, id, actorId);
       return { profile: this.publicProfile(profile) };
     }));
   }

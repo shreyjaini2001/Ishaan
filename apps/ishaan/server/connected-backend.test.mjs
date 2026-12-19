@@ -167,13 +167,17 @@ test("v1 migration retains accounts, sessions, grants, IDs, private pings and qu
     store.db.exec(`
       UPDATE pings SET data=json_remove(data,'$.relationDetails','$.recipientRelationDetails');
       UPDATE idempotency SET response=json_remove(response,'$.ping.relationDetails','$.ping.recipientRelationDetails') WHERE operation='sendPing';
+      DROP TABLE family_history;
+      DROP TABLE family_confirmations;
+      DROP TABLE family_relationships;
+      DROP TABLE family_people;
       DROP TABLE profile_media;
       DROP TABLE saved_profiles;
       PRAGMA user_version=1;
     `);
     store.close();
     store = new IshaanStore({ dbPath, allowDevAuth: true });
-    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 3);
+    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 4);
     assert.equal(store.authenticate(auth.token), "aarav");
     assert.deepEqual(store.db.prepare("SELECT * FROM profiles ORDER BY id").all(), oldProfiles);
     assert.equal(store.me("suresh").represented[0].level, "full");
