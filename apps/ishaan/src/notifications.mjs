@@ -28,6 +28,14 @@ export function demoNotifications(state, accountId = state.activeAccountId) {
         actorCandidateName: ping.toCandidateName,
       });
     }
+    for (const message of state.shortReplies ?? []) {
+      if (message.pingId !== ping.id || message.senderId === accountId) continue;
+      events.push({
+        ...common, id: `message:${message.id}`, type: "message", createdAt: message.createdAt,
+        actorName: message.senderName, actorRelation: message.relation,
+        actorRelationDetails: message.relationDetails ?? "", actorCandidateName: message.fromCandidateName,
+      });
+    }
   }
   const items = events.map((event) => ({ ...event, read: reads.includes(event.id) }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));

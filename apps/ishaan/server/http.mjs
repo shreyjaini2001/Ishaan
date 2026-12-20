@@ -182,6 +182,18 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (grant && method === "POST") { json(200, store.decideGrant(actorId, grant[1], await readJson(request))); return; }
       if (method === "POST" && path === "/api/pings") { json(201, store.send(actorId, await readJson(request), key)); return; }
       if (method === "GET" && path === "/api/pings") { json(200, store.listPings(actorId, query)); return; }
+      const replies = path.match(/^\/api\/pings\/([^/]+)\/replies(\/close)?$/);
+      if (replies) {
+        if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
+        if (method === "GET" && !replies[2]) { json(200, store.replies.list(token, replies[1], query)); return; }
+        if (method === "POST") {
+          object(query, []);
+          const input = await readJson(request);
+          store.authenticate(token);
+          json(replies[2] ? 200 : 201, replies[2] ? store.replies.close(token, replies[1], input) : store.replies.send(token, replies[1], input, key)); return;
+        }
+        fail(404, "not_found");
+      }
       const pingDetail = path.match(/^\/api\/pings\/([^/]+)$/);
       if (method === "GET" && pingDetail) { object(query, []); json(200, store.getPing(actorId, pingDetail[1])); return; }
       const ping = path.match(/^\/api\/pings\/([^/]+)\/response$/);

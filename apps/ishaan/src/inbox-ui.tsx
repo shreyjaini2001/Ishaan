@@ -35,8 +35,8 @@ export function InterestDirection({ direction, lang }: any) {
 export function InterestPrivacyHelp({ lang }: any) {
   return <View style={{ gap: 7 }}>
     <Txt style={ui.body}>{lang === "hi"
-      ? "प्रत्येक उम्मीदवार जोड़ी में हर ओर से कुल तीन संदेश भेजे जा सकते हैं। यह सीमा उम्मीदवार और उनके स्वीकृत प्रतिनिधियों की साझा सीमा है।"
-      : "Each candidate pair has a limit of three messages per side, shared by that candidate and their approved representatives."}</Txt>
+      ? "प्रत्येक उम्मीदवार जोड़ी में हर ओर से कुल तीन तय रुचि संदेश भेजे जा सकते हैं। यह सीमा उम्मीदवार और उनके स्वीकृत प्रतिनिधियों की साझा सीमा है। दोनों ओर से रुचि होने पर छोटे लिखित संदेश भी भेज सकते हैं।"
+      : "Each candidate pair has a limit of three template pings per side, shared by that candidate and their approved representatives. Short text replies become available after mutual interest."}</Txt>
     <Txt style={ui.small}>{lang === "hi"
       ? "रुचि संदेश सार्वजनिक नहीं हैं। हर संदेश केवल उसके नीचे दिए गए दर्शकों को दिखता है। उम्मीदवारों के निजी संदेश माता-पिता या रिश्तेदार नहीं देख सकते।"
       : "Interests are not public. Each message is visible only to the people listed in its audience. Parents and relatives cannot see candidate-private exchanges."}</Txt>

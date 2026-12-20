@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createInitialState, sendPing, respond } from "../src/domain.mjs";
 import { demoNotifications, markDemoNotificationRead } from "../src/notifications.mjs";
+import { sendShortReply } from "../src/replies.mjs";
 
 const sent = () => sendPing(createInitialState(), {
   recipientId: "ananya", toCandidateId: "ISH-1002", templateId: "interest",
@@ -48,4 +49,43 @@ test("representative interest activity reaches both candidates and the named rec
   }
   assert.equal(demoNotifications(state, "rekha").items.length, 0);
   assert.equal(demoNotifications(state, "suresh").items.length, 0);
+});
+
+test("typed replies notify only the introduction audience without exposing message text", () => {
+  const initial = { ...sent(), activeAccountId: "ananya" };
+  const accepted = respond(initial, initial.pings[0].id, "interested");
+  const state = sendShortReply(accepted, { pingId: initial.pings[0].id,
+    fromCandidateId: "ISH-1002", body: "A private fictional follow-up.",
+    requestId: "private-short-reply", now: "2026-12-19T13:00:00Z" });
+  const event = demoNotifications(state, "aarav").items.find(item => item.type === "message");
+  assert.equal(event.id, "message:private-short-reply");
+  assert.equal(event.actorName, "Ananya Jain");
+  assert.equal(event.actorRelation, "self");
+  assert.equal(event.pingId, initial.pings[0].id);
+  assert.equal(event.body, undefined);
+  assert.ok(!JSON.stringify(event).includes("private fictional follow-up"));
+  assert.ok(!demoNotifications(state, "ananya").items.some(item => item.type === "message"));
+  for (const account of ["suresh", "rekha", "neeta", "kavya", "steward"])
+    assert.equal(demoNotifications(state, account).items.length, 0);
+  const read = markDemoNotificationRead({ ...state, activeAccountId: "aarav" }, event.id);
+  assert.ok(demoNotifications(read).items.find(item => item.id === event.id).read);
+});
+
+test("a family follow-up retains the real writer and notifies candidates without adding other managers", () => {
+  const introduced = sendPing({ ...createInitialState(), activeAccountId: "suresh" }, {
+    recipientId: "neeta", toCandidateId: "ISH-1002", templateId: "interest", requestId: "family-short-intro",
+  });
+  const accepted = respond({ ...introduced, activeAccountId: "neeta" }, introduced.pings[0].id, "interested");
+  const state = sendShortReply({ ...accepted, activeAccountId: "suresh" }, {
+    pingId: introduced.pings[0].id, fromCandidateId: "ISH-1001", body: "नमस्ते।",
+    requestId: "family-short-reply",
+  });
+  for (const account of ["aarav", "ananya", "neeta"]) {
+    const event = demoNotifications(state, account).items.find(item => item.type === "message");
+    assert.equal(event.actorName, "Suresh Jain");
+    assert.equal(event.actorRelation, "father");
+    assert.equal(event.actorCandidateName, "Aarav Jain");
+  }
+  assert.ok(!demoNotifications(state, "suresh").items.some(item => item.type === "message"));
+  assert.equal(demoNotifications(state, "rekha").items.length, 0);
 });

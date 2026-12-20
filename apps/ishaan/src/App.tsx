@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   ScrollView,
@@ -65,6 +65,9 @@ import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
 import { NotificationCenter } from "./notification-center";
 import { demoNotifications, markDemoNotificationRead } from "./notifications.mjs";
+import { ShortReplyPanel } from "./short-replies";
+import { replyTr } from "./short-reply-i18n";
+import { getReplyContext, listShortReplies, sendShortReply, closeReplyConversation } from "./replies.mjs";
 
 const STORAGE_KEY = "ishaan-preview-v1";
 const routes = [
@@ -105,6 +108,9 @@ export default function App({
     [relativeName, setRelativeName] = useState(""),
     [relativeId, setRelativeId] = useState(""),
     [relation, setRelation] = useState("mother");
+  const [replyPingId, setReplyPingId] = useState<string | null>(null);
+  const liveState = useRef(state);
+  liveState.current = state;
   const [managerOpen, setManagerOpen] = useState(false),
     [managerName, setManagerName] = useState(""),
     [managerPhone, setManagerPhone] = useState(""),
@@ -128,6 +134,15 @@ export default function App({
   const selected = state.profiles.find((p: any) => p.id === detail),
     target = state.profiles.find((p: any) => p.id === pingTarget);
   const notify = useCallback((message: string) => setToast(message), []);
+  const replyPing = replyPingId ? visiblePings(state).find((ping: any) => ping.id === replyPingId) : null;
+  const replyAccountId = state.activeAccountId;
+  const replyCandidateId = state.representedCandidateId;
+  const replyCurrent = () => liveState.current.activeAccountId === replyAccountId &&
+    liveState.current.representedCandidateId === replyCandidateId;
+  const openNotification = (item: any) => {
+    setInterestTab("all"); setRoute("interests");
+    if (item.type === "message") setReplyPingId(item.pingId);
+  };
   const mutate = (fn: (s: any) => any) => {
     setState((s: any) => {
       try {
@@ -659,7 +674,7 @@ export default function App({
                   lang={lang}
                   {...notices}
                   onRead={(id: string) => mutate((s) => markDemoNotificationRead(s, id))}
-                  onOpen={() => { setInterestTab("all"); setRoute("interests"); }}
+                  onOpen={openNotification}
                 />
                 <Button
                   variant="outline"
@@ -733,7 +748,7 @@ export default function App({
                   lang={lang}
                   {...notices}
                   onRead={(id: string) => mutate((s) => markDemoNotificationRead(s, id))}
-                  onOpen={() => { setInterestTab("all"); setRoute("interests"); }}
+                  onOpen={openNotification}
                 />
                     <Button
                       variant="outline"
@@ -1102,10 +1117,13 @@ export default function App({
                                   </Txt>
                                   <Pill active>{t(response.response)}</Pill>
                                 </View>
-                              ) : (
+                              ) : null}
+                              {(
                                 (ping.recipientId === state.activeAccountId ||
                                   owner(state, ping.toCandidateId)?.id ===
-                                    state.activeAccountId) && (
+                                    state.activeAccountId) &&
+                                can(state, "send", state.activeAccountId, ping.toCandidateId) &&
+                                state.profiles.some((profile: any) => profile.id === ping.toCandidateId && profile.status === "active") && (
                                   <View style={ui.wrap}>
                                     {["interested", "later", "declined"].map(
                                       (response) => (
@@ -1126,6 +1144,9 @@ export default function App({
                                   </View>
                                 )
                               )}
+                              <Button variant="outline" icon="message" onPress={() => setReplyPingId(ping.id)}>
+                                {replyTr(lang, "title")}
+                              </Button>
                             </View>
                           );
                         })}
@@ -2460,6 +2481,28 @@ export default function App({
           {t("reset")}
         </Button>
       </Sheet>
+      {!!replyPing && <Sheet visible title={replyTr(lang, "title")} onClose={() => setReplyPingId(null)} narrow>
+        <ShortReplyPanel key={`${replyAccountId}:${replyCandidateId}:${replyPing.id}`}
+          lang={lang} pingId={replyPing.id} preferredCandidateId={replyCandidateId}
+          candidates={[
+            { id: replyPing.fromCandidateId, name: replyPing.fromCandidateName },
+            { id: replyPing.toCandidateId, name: replyPing.toCandidateName },
+          ]}
+          isCurrent={replyCurrent}
+          loadPage={async query => listShortReplies(liveState.current, replyPing.id, query)}
+          sendReply={async input => {
+            if (!replyCurrent()) throw new Error("authentication_superseded");
+            const next = sendShortReply(liveState.current, { ...input, pingId: replyPing.id, requestId: uid() });
+            liveState.current = next; setState(next);
+            return { message: next.shortReplies.at(-1), context: getReplyContext(next, replyPing.id) };
+          }}
+          closeConversation={async fromCandidateId => {
+            if (!replyCurrent()) throw new Error("authentication_superseded");
+            const next = closeReplyConversation(liveState.current, { pingId: replyPing.id, fromCandidateId });
+            liveState.current = next; setState(next);
+            return { context: getReplyContext(next, replyPing.id) };
+          }} />
+      </Sheet>}
       {!!toast && (
         <Pressable
           accessibilityRole="alert"

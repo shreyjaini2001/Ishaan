@@ -223,6 +223,13 @@ export function createApiClient({
       ),
     listNotifications: (query = {}) => request(`/notifications?${queryString(query)}`),
     getPing: (id) => request(`/pings/${key(id)}`),
+    listShortReplies: (id, query = {}) => request(`/pings/${key(id)}/replies?${queryString(query)}`),
+    sendShortReply: (id, { fromCandidateId, body }, requestId) =>
+      request(`/pings/${key(id)}/replies`, {
+        method: "POST", body: { fromCandidateId, body }, idempotencyKey: requestId,
+      }),
+    closeReplyConversation: (id, fromCandidateId) =>
+      request(`/pings/${key(id)}/replies/close`, { method: "POST", body: { fromCandidateId } }),
     markNotificationRead: (id) =>
       request(`/notifications/${key(id)}/read`, { method: "POST", body: {} }),
     respondPing: (id, response) =>

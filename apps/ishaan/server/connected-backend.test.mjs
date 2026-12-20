@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IshaanStore, DEMO_MEMBERS } from "./store.mjs";
+import { IshaanStore, DEMO_MEMBERS, SCHEMA_VERSION } from "./store.mjs";
 import { createIshaanServer } from "./http.mjs";
 
 const bad = (code) => (error) => error?.code === code;
@@ -167,6 +167,8 @@ test("v1 migration retains accounts, sessions, grants, IDs, private pings and qu
     store.db.exec(`
       UPDATE pings SET data=json_remove(data,'$.relationDetails','$.recipientRelationDetails');
       UPDATE idempotency SET response=json_remove(response,'$.ping.relationDetails','$.ping.recipientRelationDetails') WHERE operation='sendPing';
+      DROP TABLE ping_replies;
+      DROP TABLE reply_threads;
       DROP TABLE notification_reads;
       DROP TABLE family_history;
       DROP TABLE family_confirmations;
@@ -178,7 +180,7 @@ test("v1 migration retains accounts, sessions, grants, IDs, private pings and qu
     `);
     store.close();
     store = new IshaanStore({ dbPath, allowDevAuth: true });
-    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 5);
+    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
     assert.equal(store.authenticate(auth.token), "aarav");
     assert.deepEqual(store.db.prepare("SELECT * FROM profiles ORDER BY id").all(), oldProfiles);
     assert.equal(store.me("suresh").represented[0].level, "full");

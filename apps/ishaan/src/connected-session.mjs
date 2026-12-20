@@ -107,7 +107,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
   const listeners = new Set(),
     createKeys = new Map(),
     sendKeys = new Map(),
-    familyKeys = new Map();
+    familyKeys = new Map(),
+    replyKeys = new Map();
   const emit = (changes) => {
     state = { ...state, ...changes };
     for (const listener of listeners) listener();
@@ -118,6 +119,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     createKeys.clear();
     sendKeys.clear();
     familyKeys.clear();
+    replyKeys.clear();
     state = { ...emptyState(), error, mediaScope: state.mediaScope + 1 };
     for (const listener of listeners) listener();
   };
@@ -417,6 +419,26 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     listFamilyPeople: (query = {}) => mediaRequest(() => client.listFamilyPeople(query)),
     listNotifications: (query = {}) => mediaRequest(() => client.listNotifications(query)),
     markNotificationRead: (id) => mediaRequest(() => client.markNotificationRead(id)),
+    listShortReplies: (id, query = {}) => mediaRequest(() => client.listShortReplies(id, query)),
+    sendShortReply: async (id, { fromCandidateId, body }) => {
+      const generation = epoch;
+      const input = { fromCandidateId, body };
+      const fingerprint = JSON.stringify([id, fromCandidateId, body]);
+      // An uncertain delivery must reuse its key. A confirmed write is final;
+      // refreshing the focused conversation is a separate read in the UI.
+      if (!replyKeys.has(fingerprint)) replyKeys.set(fingerprint, requestId());
+      try {
+        const result = await mediaRequest(() => client.sendShortReply(id, input, replyKeys.get(fingerprint)));
+        if (generation === epoch) replyKeys.delete(fingerprint);
+        return result;
+      } catch (error) {
+        if (generation === epoch && error?.status >= 400 && error.status < 500)
+          replyKeys.delete(fingerprint);
+        throw error;
+      }
+    },
+    closeReplyConversation: (id, fromCandidateId) =>
+      mediaRequest(() => client.closeReplyConversation(id, fromCandidateId)),
     getFamilyPerson: (id, query = {}) => mediaRequest(() => client.getFamilyPerson(id, query)),
     createFamilyPerson: (input) => createFamilyRecord("createFamilyPerson", input),
     updateFamilyPerson: (id, input) => mediaRequest(() => client.updateFamilyPerson(id, input)),

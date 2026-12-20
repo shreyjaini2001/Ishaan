@@ -23,7 +23,7 @@ Original uploaded biodatas retain their original language. Template messages swi
 - Gaining management access does not reveal previous private candidate messages. A former representative retains their own historical exchanges but cannot send on a revoked grant.
 - Grouping and notifications do not broaden message audiences. The demo account switcher is a fictional testing facility; connected authorization is enforced by the server.
 
-The three-template-ping allowance remains shared by each candidate's side. No free-text messages have been introduced. The proposed next choice is short optional replies after mutual interest, with explicit participants and the existing privacy rules. The owner has been asked to choose that policy before implementation.
+The three-template-ping allowance remains shared by each candidate's side. The owner subsequently chose optional [short replies after mutual interest](short-replies.md), implemented as a separate increment with explicit participants and the same private audiences.
 
 ## Notification contract
 

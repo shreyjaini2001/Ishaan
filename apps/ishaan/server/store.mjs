@@ -6,6 +6,7 @@ import { createInitialState, can, owner, relationFor, recipients, audience, send
 import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profileInput, searchInput, pagination, MANAGER_RELATIONS, LEVELS } from "./validation.mjs";
 import { FamilyStore, migrateFamily, ensureCandidatePerson } from "./family-store.mjs";
 import { NotificationStore, migrateNotifications } from "./notifications.mjs";
+import { RepliesStore, migrateReplies } from "./replies-store.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -13,7 +14,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -29,6 +30,7 @@ export class IshaanStore {
     if (seed) this.seed();
     this.family = new FamilyStore(this);
     this.notifications = new NotificationStore(this);
+    this.replies = new RepliesStore(this);
   }
 
   migrate() {
@@ -86,6 +88,7 @@ export class IshaanStore {
       `);
       if (version < 4) migrateFamily(this);
       if (version < 5) migrateNotifications(this);
+      if (version < 6) migrateReplies(this);
     });
   }
 

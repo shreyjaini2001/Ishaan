@@ -181,6 +181,28 @@ test("only recipient or their candidate may respond, never unrelated full manage
     /permission/,
   );
 });
+test("accepted interests cannot be changed by revoked or reader recipients, or while the target is paused", () => {
+  for (const restriction of ["revoked", "reader", "paused"]) {
+    let state = ping(as(initial(), "suresh"), `accepted-${restriction}`, "neeta");
+    const pingId = state.pings[0].id;
+    state = d.respond(as(state, "neeta"), pingId, "interested");
+    state = restriction === "paused"
+      ? d.updateProfile(as(state, "ananya"), "ISH-1002", { status: "paused" })
+      : d.decideGrant(as(state, "ananya"), "g3", restriction === "reader" ? "reader" : "full", restriction === "revoked" ? "revoked" : "approved");
+    const history = structuredClone({ pings: state.pings, responses: state.responses, blockedPairs: state.blockedPairs });
+    for (const response of ["interested", "later", "declined"]) {
+      assert.throws(() => d.respond(as(state, "neeta", "ISH-1002"), pingId, response), /permission/, `${restriction}: ${response}`);
+      if (restriction === "paused") assert.throws(() => d.respond(as(state, "ananya"), pingId, response), /permission/);
+      assert.deepEqual({ pings: state.pings, responses: state.responses, blockedPairs: state.blockedPairs }, history);
+    }
+    assert.equal(d.visiblePings(state, "neeta").length, 1, "former recipients retain historical access");
+    if (restriction === "paused") state = d.updateProfile(as(state, "ananya"), "ISH-1002", { status: "active" });
+    const answered = d.respond(as(state, "ananya"), pingId, "later");
+    assert.equal(answered.responses[0].actorId, "ananya");
+    assert.equal(answered.responses[0].response, "later");
+    assert.deepEqual(answered.blockedPairs, []);
+  }
+});
 test("paused profiles keep IDs and family nodes but cannot send or appear in discovery", () => {
   let s = d.updateProfile(initial(), "ISH-1001", { status: "paused" });
   assert.equal(s.profiles[0].id, "ISH-1001");

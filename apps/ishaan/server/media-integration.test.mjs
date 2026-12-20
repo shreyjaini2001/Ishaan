@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suggestBiodataFields } from "./biodata-extraction.mjs";
 import { createIshaanServer } from "./http.mjs";
-import { DEMO_MEMBERS } from "./store.mjs";
+import { DEMO_MEMBERS, SCHEMA_VERSION } from "./store.mjs";
 import { fictionalBiodata, fictionalPhoto } from "./test-fixtures/media.mjs";
 
 const route = (id = "ISH-1001") => `/api/profiles/${id}/media`;
@@ -162,10 +162,10 @@ test("schema two migrates with existing profiles, grants and bookmarks", async (
     current = await setup(t, { dbPath });
     const owner = await current.login("aarav");
     await current.call(200, owner, "POST", "/api/saved/ISH-1002", { saved: true });
-    current.api.store.db.exec("DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
+    current.api.store.db.exec("DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
     await current.close();
     current = await setup(t, { dbPath, seed: false });
-    assert.equal(current.api.store.db.prepare("PRAGMA user_version").get().user_version, 5);
+    assert.equal(current.api.store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
     assert.equal((await current.call(200, owner, "GET", "/api/me")).represented[0].profile.id, "ISH-1001");
     assert.ok((await current.call(200, owner, "GET", "/api/grants")).items.some(({ id, status }) => id === "g1" && status === "approved"));
     assert.equal((await current.call(200, owner, "GET", "/api/saved")).items[0].id, "ISH-1002");

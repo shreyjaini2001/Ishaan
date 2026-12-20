@@ -30,6 +30,8 @@ import { asciiDigits } from "./profile-fields.mjs";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
 import { ConnectedNotifications } from "./notification-center";
+import { ConnectedShortReplySheet } from "./short-replies";
+import { replyTr } from "./short-reply-i18n";
 
 const levels = ["reader", "restricted", "full"];
 const managerRelations = [
@@ -88,6 +90,7 @@ export default function ConnectedApp({
   >({});
   const [recipientId, setRecipientId] = useState("");
   const [templateId, setTemplateId] = useState("interest");
+  const [replyPing, setReplyPing] = useState<any>(null);
   const lastAction = useRef<null | (() => Promise<any>)>(null);
   const previousAccount = useRef<string | null>(null);
   const busy = !!state.busy;
@@ -157,6 +160,7 @@ export default function ConnectedApp({
     setFilterOpen(false);
     setTab("discover");
     setFamilyCandidateId("");
+    setReplyPing(null);
     lastAction.current = null;
   }
   useEffect(() => {
@@ -543,7 +547,10 @@ export default function ConnectedApp({
           <View style={ui.wrap}>
             {isReady && <ConnectedNotifications key={`${state.account.id}:${state.mediaScope}`} lang={lang} session={session} onOpen={async (item: any) => {
               const loaded = await run(() => session.loadPing(item.pingId));
-              if (loaded) setTab("interests");
+              if (loaded) {
+                setTab("interests");
+                if (item.type === "message") setReplyPing(loaded.ping);
+              }
             }} />}
             <Pill active={lang === "en"} onPress={() => onLanguage("en")}>
               English
@@ -1006,6 +1013,9 @@ export default function ConnectedApp({
                         ))}
                       </View>
                     )}
+                  <Button variant="outline" icon="message" onPress={() => setReplyPing(ping)}>
+                    {replyTr(lang, "title")}
+                  </Button>
                 </View>
                   ))}
                 </View>
@@ -1397,6 +1407,11 @@ export default function ConnectedApp({
           </>
         )}
       </Sheet>
+      {isReady && state.account && replyPing && <ConnectedShortReplySheet
+        key={`${state.account.id}:${mediaScope}:${state.selectedCandidateId}:${replyPing.id}`}
+        session={session} lang={lang} ping={replyPing} scope={mediaScope}
+        accountId={state.account.id} candidateId={state.selectedCandidateId}
+        onClose={() => setReplyPing(null)} />}
     </View>
   );
 }

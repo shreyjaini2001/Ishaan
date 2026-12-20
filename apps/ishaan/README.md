@@ -35,7 +35,7 @@ npm run test:server
 2. Search `ISH-1002`, a name, or a former WhatsApp ID. Try `women in Pune aged 25 to 32` or `पुणे में 25 से 32 साल की लड़की`. This is a finite local parser, with unsupported terms flagged. Conventional filters include age, height, city, parivaar, marital status, work type, and education.
 3. Open **My profiles** to create a profile or resume a draft. Choose a demo portrait or add photos, attach a PDF, and enter the fields manually. Height accepts centimetres or feet/inches; work city is separate from residence. Use the displayed UI demo code `123456` for mobile/optional email. Published contacts are entered explicitly with a country prefix, named relationship, WhatsApp availability, and one preferred contact. The demo attaches and downloads PDFs. Use connected mode for text suggestions.
 4. Add a parent/relative access request. Approve it as the candidate, then use **Switch demo member** to try reader, restricted, or full access. This switcher is a testing tool with no real authentication.
-5. Send a template interest to a named candidate or representative. Switch members to compare private candidate exchanges with representative activity. Each side of a candidate pair shares three outgoing pings across all representatives. A decline closes further outreach in this prototype.
+5. Send a template interest to a named candidate or representative. Switch members to compare private candidate exchanges with representative activity. Each side of a candidate pair shares three outgoing pings across all representatives. After the recipient chooses **Interested**, open **Short replies** on that introduction. Each side shares ten text replies per India calendar day, up to 300 Unicode code points each. A decline closes further outreach in this prototype; closing a text conversation applies only to that introduction.
 6. Open **Family circle** and explore Aarav to Ananya. Their path passes through Aarav's mother, her brother, his wife, her sister, and Ananya. Reported links and family-friend introductions are separately opt-in. Add a relative to record an unconfirmed link.
 7. Expand optional family details to add the remaining branches, sibling summaries, children information for previous marriages, or an event candidate code with its event/year. Unknown, unanswered, and zero remain distinct. Change language or reset the local demo in Settings. The seeded community steward has a small local review desk.
 
@@ -70,9 +70,9 @@ Interest previews show the authenticated sender, named recipient, exact audience
 
 The standalone demo's state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Connected mode uses authenticated server sessions and candidate approval, but its development code does not prove ownership of a real phone. Live OTP/email/Google providers, account recovery, and hosted infrastructure are still required before real member use.
 
-The local API now persists profiles, grants, sessions, interests, photos, biodatas, and recorded family connections. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, reviewed alias catalogues, notifications, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
+The local API now persists profiles, grants, sessions, interests, short replies, notification read markers, photos, biodatas, and recorded family connections. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, reviewed alias catalogues, external notification delivery, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
 
-OCR for scans and photographed forms, live AI search, notifications, support delivery, matchmaker assignments, catalogue mutation after review, person-account claims, duplicate merging, and steward review of unregistered relatives remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
+OCR for scans and photographed forms, live AI search, external notifications, support delivery, matchmaker assignments, catalogue mutation after review, person-account claims, duplicate merging, and steward review of unregistered relatives remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
 
 Demo uploads are held in device storage, with a 3 MiB PDF limit. The local development API accepts PDFs up to 5 MiB and JPEG or PNG photos up to 2 MiB each. Original attached PDFs retain their content and language. Generated fictional PDFs use English text.
 
@@ -89,6 +89,8 @@ Demo uploads are held in device storage, with a 3 MiB PDF limit. The local devel
 | `src/profile-fields.mjs` | Shared extended-field validation and normalization |
 | `src/api-client.mjs` | Explicit HTTP adapter with an in-memory session |
 | `src/domain.mjs` | Shared local model, search, permissions, ping and graph rules |
+| `src/replies.mjs` | Mutual-interest, audience and daily-limit rules for short replies |
+| `src/short-replies.tsx` | Focused bilingual conversation, writer attribution and closure |
 | `src/i18n.ts` | English/Hindi interface strings and relationship labels |
 | `src/ui.tsx` | Shared controls and fictional SVG portraits |
 | `src/connected-media.tsx` | Signed-in photo gallery, file controls, and field suggestions for review |
@@ -105,6 +107,6 @@ The narrowly scoped minimatch override applies only to Expo's fingerprint depend
 
 The [Hindi display, candidate-first inbox and notification guide](../../project-docs/hindi-inbox-notifications.md) describes the latest review changes. The notification bell shows account-private interest activity and replies in both demo and connected modes. It does not send push, SMS or email. Unknown user-entered names retain their original spelling until a member-confirmed Hindi version is available.
 
-TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/hindi-inbox-notifications.md). Native bundle exports establish bundling compatibility. Browser interaction, physical device and store release checks remain separate.
+TypeScript, server and domain checks are provided by the commands above. See the current [short-reply contract and verification record](../../project-docs/short-replies.md). Native bundle exports establish bundling compatibility. Browser interaction, physical device and store release checks remain separate.
 
 The private web deployment uses `.openai/hosting.json` and the Sites source/package workflow. `dist`, dependencies, generated native exports, environment files, and local runtime state are excluded from source control.

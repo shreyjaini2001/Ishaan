@@ -24,13 +24,16 @@ const EVENTS = `WITH visible_pings AS (
   WHERE a.account_id=?
 ), events AS (
   SELECT 'interest:'||id AS event_id,'interest' AS type,id AS ping_id,
-    data AS ping_data,NULL AS response_data,target_owner_id,
+    data AS ping_data,NULL AS response_data,NULL AS message_data,target_owner_id,
     json_extract(data,'$.createdAt') AS created_at
   FROM visible_pings WHERE sender_id<>?
   UNION ALL
   SELECT 'response:'||id||':'||COALESCE(json_extract(response_data,'$.notificationVersion'),0),
-    'response',id,data,response_data,target_owner_id,json_extract(response_data,'$.createdAt')
+    'response',id,data,response_data,NULL,target_owner_id,json_extract(response_data,'$.createdAt')
   FROM visible_pings WHERE response_data IS NOT NULL AND json_extract(response_data,'$.actorId')<>?
+  UNION ALL
+  SELECT 'message:'||m.id,'message',p.id,p.data,NULL,m.data,p.target_owner_id,json_extract(m.data,'$.createdAt')
+  FROM visible_pings p JOIN ping_replies m ON m.ping_id=p.id WHERE m.sender_id<>?
 ), visible_events AS (
   SELECT e.*,CASE WHEN r.event_id IS NULL THEN 0 ELSE 1 END AS is_read
   FROM events e LEFT JOIN notification_reads r ON r.event_id=e.event_id AND r.account_id=?
@@ -65,7 +68,11 @@ export function responseActor(ping, response, targetOwnerId) {
 
 function project(row) {
   const ping = JSON.parse(row.ping_data), response = row.response_data ? JSON.parse(row.response_data) : null;
-  const attribution = response ? responseActor(ping, response, row.target_owner_id) : {
+  const message = row.message_data ? JSON.parse(row.message_data) : null;
+  const attribution = message ? {
+    actorName: message.senderName, actorRelation: message.relation,
+    actorRelationDetails: message.relationDetails ?? "", actorCandidateName: message.fromCandidateName,
+  } : response ? responseActor(ping, response, row.target_owner_id) : {
     actorName: ping.senderName, actorRelation: ping.relation,
     actorRelationDetails: ping.relationDetails ?? "", actorCandidateName: ping.fromCandidateName,
   };
@@ -84,7 +91,7 @@ export class NotificationStore {
   list(token, query = {}) {
     const { limit, offset } = pagination(query), store = this.store;
     return store.transaction(() => {
-      const actorId = store.authenticate(token), bindings = [actorId, actorId, actorId, actorId];
+      const actorId = store.authenticate(token), bindings = [actorId, actorId, actorId, actorId, actorId];
       const counts = store.db.prepare(`${EVENTS} SELECT count(*) AS total,COALESCE(sum(1-is_read),0) AS unreadCount FROM visible_events`).get(...bindings);
       const rows = store.db.prepare(`${EVENTS} SELECT * FROM visible_events ORDER BY created_at DESC,event_id LIMIT ? OFFSET ?`).all(...bindings, limit, offset);
       return { items: rows.map(project), total: counts.total, unreadCount: counts.unreadCount, limit, offset };
@@ -93,10 +100,10 @@ export class NotificationStore {
 
   markRead(token, id, input) {
     object(input, []);
-    if (typeof id !== "string" || id.length > 160 || !/^(interest:[A-Za-z0-9_-]+|response:[A-Za-z0-9_-]+:\d+)$/.test(id)) fail(404, "not_found");
+    if (typeof id !== "string" || id.length > 160 || !/^(interest:[A-Za-z0-9_-]+|response:[A-Za-z0-9_-]+:\d+|message:[A-Za-z0-9_-]+)$/.test(id)) fail(404, "not_found");
     const store = this.store;
     return store.transaction(() => {
-      const actorId = store.authenticate(token), bindings = [actorId, actorId, actorId, actorId];
+      const actorId = store.authenticate(token), bindings = [actorId, actorId, actorId, actorId, actorId];
       const event = store.db.prepare(`${EVENTS} SELECT ping_id FROM visible_events WHERE event_id=?`).get(...bindings, id);
       if (!event) fail(404, "not_found");
       store.db.prepare("INSERT INTO notification_reads(account_id,ping_id,event_id,read_at) VALUES (?,?,?,?) ON CONFLICT(account_id,event_id) DO NOTHING").run(actorId, event.ping_id, id, store.now());

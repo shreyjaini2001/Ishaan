@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createIshaanServer } from "./http.mjs";
-import { IshaanStore, DEMO_MEMBERS } from "./store.mjs";
+import { IshaanStore, DEMO_MEMBERS, SCHEMA_VERSION } from "./store.mjs";
 
 function login(store, id) {
   const challenge = store.requestOtp({ phone: DEMO_MEMBERS.find(member => member.id === id).phone });
@@ -181,10 +181,10 @@ test("schema-four upgrade retains immutable audiences and account-specific recei
     const tokens = Object.fromEntries(["aarav", "ananya", "suresh", "neeta"].map(id => [id, login(store, id).token]));
     const sent = store.send("suresh", input("security_migrated_audience", "neeta")).ping;
     store.db.prepare("INSERT INTO ping_responses VALUES (?,?)").run(sent.id, JSON.stringify({ pingId: sent.id, actorId: "neeta", response: "later", createdAt: "2026-12-19T00:00:00.000Z" }));
-    store.db.exec("DROP TABLE notification_reads; PRAGMA user_version=4;");
+    store.db.exec("DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; PRAGMA user_version=4;");
     store.close();
     store = new IshaanStore({ dbPath, allowDevAuth: true });
-    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 5);
+    assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
     store.decideGrant("aarav", "g1", { level: "full", status: "revoked" });
     const response = store.notifications.list(tokens.suresh).items[0];
     assert.equal(response.id, `response:${sent.id}:0`);

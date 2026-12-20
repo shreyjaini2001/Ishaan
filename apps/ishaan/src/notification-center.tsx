@@ -50,12 +50,12 @@ export function NotificationCenter({ lang, items = [], unreadCount = 0, onRead, 
         <Txt style={ui.h3}>{displayText(item.fromCandidateName, lang) || unknown} ↔ {displayText(item.toCandidateName, lang) || unknown}</Txt>
         <Txt style={ui.label}>{relationshipLabel(lang, item.actorName, item.actorRelation,
           item.actorCandidateName, item.actorRelationDetails)}</Txt>
-        <Txt>{item.type === "response"
+        <Txt>{item.type === "message" ? (hi ? "नया लिखित संदेश" : "New text reply") : item.type === "response"
           ? `${hi ? "जवाब" : "Response"}: ${tr(lang, item.response)}`
           : (hi ? "नया रुचि संदेश" : "New interest activity")}</Txt>
         <Txt style={ui.small}>{item.read ? (hi ? "पढ़ी गई" : "Read") : (hi ? "अपठित" : "Unread")}</Txt>
         <Button variant="outline" disabled={busy} onPress={() => view(item)}>
-          {hi ? "रुचि संदेश देखें" : "View interests"}
+          {item.type === "message" ? (hi ? "जवाब देखें" : "View replies") : (hi ? "रुचि संदेश देखें" : "View interests")}
         </Button>
         {!item.read && <Button variant="soft" disabled={busy} onPress={async () => {
           setActionError(false);

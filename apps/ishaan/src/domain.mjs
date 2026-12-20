@@ -591,8 +591,10 @@ export function respond(state, pingId, response) {
   if (!ping || !["interested", "later", "declined"].includes(response))
     throw new Error("invalid");
   if (
-    state.activeAccountId !== ping.recipientId &&
-    owner(state, ping.toCandidateId)?.id !== state.activeAccountId
+    (state.activeAccountId !== ping.recipientId &&
+      owner(state, ping.toCandidateId)?.id !== state.activeAccountId) ||
+    !can(state, "send", state.activeAccountId, ping.toCandidateId) ||
+    !state.profiles.some(profile => profile.id === ping.toCandidateId && profile.status === "active")
   )
     throw new Error("permission");
   const record = {
