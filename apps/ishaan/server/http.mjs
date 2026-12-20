@@ -92,6 +92,27 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (Array.isArray(key)) fail(400, "invalid_idempotency_key");
       if (method === "GET" && path === "/api/me") { json(200, store.me(actorId)); return; }
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
+      if (path.startsWith("/api/support/") || path.startsWith("/api/staff/")) {
+        if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
+        if (method === "GET" && path === "/api/support/matchmakers") { json(200, store.staff.matchmakers(token, query)); return; }
+        if (method === "GET" && path === "/api/support/requests") { json(200, store.staff.requests(token, query)); return; }
+        if (method === "GET" && path === "/api/staff/requests") { json(200, store.staff.requests(token, query, true)); return; }
+        const resolution = path.match(/^\/api\/staff\/requests\/([^/]+)\/resolve$/);
+        if (method === "POST" && (path === "/api/support/requests" || resolution)) {
+          object(query, []);
+          if (resolution) store.staff.requireMatchmaker(actorId);
+          const input = await readJson(request);
+          const currentActor = store.authenticate(token);
+          if (resolution) {
+            store.staff.requireMatchmaker(currentActor);
+            let id;
+            try { id = decodeURIComponent(resolution[1]); } catch { fail(404, "not_found"); }
+            json(200, store.staff.resolve(token, id, input, key));
+          } else json(201, store.staff.submit(token, input, key));
+          return;
+        }
+        fail(404, "not_found");
+      }
       if (path.startsWith("/api/catalogue/")) {
         if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
         if (method === "GET" && path === "/api/catalogue/parivaars") { json(200, store.catalogue.list(token, query)); return; }

@@ -11,7 +11,7 @@ const login = (store, phone = "+19995550101") => {
   const challenge = store.requestOtp({ phone });
   return store.verifyOtp({ challengeId: challenge.challengeId, code: challenge.devCode, name: "Fictional member" });
 };
-const drops = `DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries;`;
+const drops = `DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries;`;
 
 test("schema six migration backfills only exact names and preserves unknown branches and profile data", () => {
   const dir = mkdtempSync(join(tmpdir(), "ishaan-catalogue-")), dbPath = join(dir, "catalogue.sqlite");

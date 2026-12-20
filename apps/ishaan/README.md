@@ -42,6 +42,8 @@ npm run test:server
 
 ## Implemented boundaries
 
+Separately provisioned staff can open the connected **Admin workspace** to review parivaar names or handle help requests addressed to them. Other signed-in accounts can select a matchmaker and send a private request through **Matchmaker help**. Staff do not need a candidate profile and gain no access to unrelated candidate interests. See the [staff workspace guide](../../project-docs/staff-workspace.md).
+
 - Stable local Ishaan IDs; former WhatsApp IDs and source-qualified event codes remain separate. Search also accepts event code, event name, and year, including Hindi digits. Duplicate historical codes return separate candidates. A paused profile retains its identity.
 - Candidate-approved management levels; managers cannot approve themselves or access candidate-private pings. Historical ping names and relationship labels are retained.
 - Recipient selection shows the relationship to the candidate. Private bookmarks are separate from outward interest messages.

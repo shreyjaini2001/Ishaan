@@ -162,7 +162,7 @@ test("schema two migrates with existing profiles, grants and bookmarks", async (
     current = await setup(t, { dbPath });
     const owner = await current.login("aarav");
     await current.call(200, owner, "POST", "/api/saved/ISH-1002", { saved: true });
-    current.api.store.db.exec("DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
+    current.api.store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
     await current.close();
     current = await setup(t, { dbPath, seed: false });
     assert.equal(current.api.store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

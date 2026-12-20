@@ -35,6 +35,8 @@ import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./i
 import { ConnectedNotifications } from "./notification-center";
 import { ConnectedShortReplySheet } from "./short-replies";
 import { replyTr } from "./short-reply-i18n";
+import { AdminWorkspace, SupportWorkspace } from "./staff-ui";
+import { staffTr } from "./staff-i18n";
 
 const levels = ["reader", "restricted", "full"];
 const managerRelations = [
@@ -109,6 +111,9 @@ export default function ConnectedApp({
   const busy = !!state.busy;
   const isReady = state.phase === "ready";
   const isMember = isReady && state.membership === "member";
+  const staffRoles: string[] = (state.staffRoles ?? []).filter((role: string) => ["catalogue_reviewer", "matchmaker"].includes(role));
+  const staffRoleKey = [...staffRoles].sort().join("|");
+  const isStaff = isReady && staffRoles.length > 0;
   const mediaScope = state.mediaScope;
   const represented = state.represented ?? [];
   const current = represented.find(
@@ -182,8 +187,10 @@ export default function ConnectedApp({
     if (previousAccount.current && previousAccount.current !== next)
       clearPrivateUi();
     previousAccount.current = next;
-    if (next && state.membership === "setup") setTab("profiles");
-  }, [state.account?.id, state.membership]);
+    if (next && isStaff && represented.length === 0) setTab("staff");
+    else if (next && state.membership === "setup") setTab("profiles");
+    else setTab(previous => previous === "staff" && !isStaff ? "discover" : previous);
+  }, [state.account?.id, state.membership, staffRoleKey, represented.length]);
   useEffect(() => {
     if (form && !formIsCurrent) setForm(null);
     setEditDrafts((old) => {
@@ -595,10 +602,10 @@ export default function ConnectedApp({
         )}
         {isReady && (
           <View style={ui.wrap}>
-            {(isMember
+            {[...(isMember
               ? ["discover", "saved", "family", "interests", "profiles", "catalogue"]
               : ["profiles", "interests", "catalogue"]
-            ).map((key) => (
+            ), "support", ...(isStaff ? ["staff"] : [])].map((key) => (
               <Pill
                 key={key}
                 active={tab === key}
@@ -610,7 +617,7 @@ export default function ConnectedApp({
                   if (key === "interests") run(() => session.loadPings());
                 }}
               >
-                {key === "catalogue" ? catalogueTr(lang, "title") : t(key)}
+                {key === "catalogue" ? catalogueTr(lang, "title") : key === "staff" ? staffTr(lang, "admin") : key === "support" ? staffTr(lang, "help") : t(key)}
               </Pill>
             ))}
           </View>
@@ -660,9 +667,10 @@ export default function ConnectedApp({
                 style={[ui.card, { width: wide ? "55%" : "100%", gap: 18 }]}
               >
                 <Txt accessibilityRole="header" style={ui.h2}>
-                  {t("signIn")}
+                  {staffTr(lang, "signIn")}
                 </Txt>
                 <Txt style={ui.body}>{t("signInHelp")}</Txt>
+                <Txt style={ui.small}>{staffTr(lang, "staffSignInHelp")}</Txt>
                 <Field
                   label={t("accountName")}
                   value={name}
@@ -1049,9 +1057,9 @@ export default function ConnectedApp({
           {isReady && tab === "profiles" && (
             <>
               <Txt accessibilityRole="header" style={ui.title}>
-                {t(isMember ? "ownAndManaged" : "setupTitle")}
+                {t(isMember || isStaff ? "ownAndManaged" : "setupTitle")}
               </Txt>
-              {!isMember && <Txt style={ui.body}>{t("setupHelp")}</Txt>}
+              {!isMember && <Txt style={ui.body}>{isStaff ? staffTr(lang, "optionalProfiles") : t("setupHelp")}</Txt>}
               <View style={ui.wrap}>
                 {!state.account.candidateId && (
                   <Button disabled={busy} onPress={() => startEdit()}>
@@ -1099,6 +1107,21 @@ export default function ConnectedApp({
               reviewer={state.catalogueReviewer === true}
               initialName={catalogueName}
               lang={lang}
+            />
+          )}
+          {isReady && tab === "support" && (
+            <SupportWorkspace
+              key={`${state.account.id}:${mediaScope}:${staffRoleKey}`}
+              session={session} lang={lang} accountId={state.account.id}
+              scope={mediaScope} roles={staffRoles}
+            />
+          )}
+          {isStaff && tab === "staff" && (
+            <AdminWorkspace
+              key={`${state.account.id}:${mediaScope}:${staffRoleKey}`}
+              session={session} lang={lang} accountId={state.account.id}
+              scope={mediaScope} roles={staffRoles}
+              onCatalogue={() => { setCatalogueName(""); setTab("catalogue"); setNotice(""); }}
             />
           )}
           <Txt style={ui.small}>{t("unavailableCapabilities")}</Txt>

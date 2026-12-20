@@ -68,6 +68,7 @@ const emptyState = () => ({
   account: null,
   membership: "setup",
   catalogueReviewer: false,
+  staffRoles: [],
   parivaars: [],
   represented: [],
   grants: [],
@@ -145,6 +146,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       interest: null,
       parivaars: [],
       catalogueReviewer: false,
+      staffRoles: [],
       mediaScope: state.mediaScope + 1,
       ...changes,
     });
@@ -165,6 +167,10 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       account: me.account,
       membership: me.membership,
       catalogueReviewer: me.catalogueReviewer === true,
+      staffRoles: [
+        ...(me.catalogueReviewer === true ? ["catalogue_reviewer"] : []),
+        ...(Array.isArray(me.staffRoles) && me.staffRoles.includes("matchmaker") ? ["matchmaker"] : []),
+      ],
       represented: me.represented,
       grants: me.grants,
       selectedCandidateId,
@@ -432,6 +438,13 @@ export function createConnectedSession({ client, requestId = makeKey }) {
         return scopedRead(generation, () => client.getProfile(id), (detail) => emit({ detail }));
       }),
     previewBiodata: (data) => mediaRequest(() => client.previewBiodata(data)),
+    // Support content stays in the focused screen and shares the private-data
+    // authority boundary. Retry keys belong to the confirmed UI intent.
+    listMatchmakers: () => mediaRequest(() => client.listMatchmakers()),
+    listSupportRequests: (query = {}) => mediaRequest(() => client.listSupportRequests(query)),
+    createSupportRequest: (input, key) => mediaRequest(() => client.createSupportRequest(input, key)),
+    listStaffRequests: (query = {}) => mediaRequest(() => client.listStaffRequests(query)),
+    resolveSupportRequest: (id, input, key) => mediaRequest(() => client.resolveSupportRequest(id, input, key)),
     listParivaars: () => mediaRequest(() => client.listParivaars()),
     refreshCatalogue: async () => {
       const generation = epoch, scope = state.mediaScope;

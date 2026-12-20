@@ -8,6 +8,7 @@ import { FamilyStore, migrateFamily, ensureCandidatePerson } from "./family-stor
 import { NotificationStore, migrateNotifications } from "./notifications.mjs";
 import { RepliesStore, migrateReplies } from "./replies-store.mjs";
 import { CatalogueStore, migrateCatalogue } from "./catalogue-store.mjs";
+import { StaffStore, migrateStaff } from "./staff-store.mjs";
 import { catalogueLabels, normalizeCatalogueName, resolveParivaar } from "../src/catalogue.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -16,7 +17,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -30,6 +31,7 @@ export class IshaanStore {
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     this.migrate();
     this.catalogue = new CatalogueStore(this);
+    this.staff = new StaffStore(this);
     if (seed) this.seed();
     this.family = new FamilyStore(this);
     this.notifications = new NotificationStore(this);
@@ -93,6 +95,7 @@ export class IshaanStore {
       if (version < 5) migrateNotifications(this);
       if (version < 6) migrateReplies(this);
       if (version < 7) migrateCatalogue(this);
+      if (version < 8) migrateStaff(this);
     });
   }
 
@@ -231,7 +234,7 @@ export class IshaanStore {
         },
       }];
     });
-    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", catalogueReviewer: this.catalogue.isReviewer(actorId), grants: this.listGrants(actorId).items, represented };
+    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", catalogueReviewer: this.catalogue.isReviewer(actorId), staffRoles: this.staff.roles(actorId), grants: this.listGrants(actorId).items, represented };
   }
   publicProfile(data) {
     // Pick known profile fields rather than ever returning account/auth records or arbitrary JSON.

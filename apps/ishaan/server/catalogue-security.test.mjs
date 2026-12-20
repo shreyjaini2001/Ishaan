@@ -286,7 +286,7 @@ test("schema-six upgrade preserves candidate data and catalogue records and role
     const owner = login(api.store, "aarav"), reviewer = login(api.store, "kavya");
     api.store.db.exec("UPDATE profiles SET data=json_remove(data,'$.familyIds');");
     const existingProfiles = api.store.db.prepare("SELECT * FROM profiles ORDER BY id").all();
-    api.store.db.exec("DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; PRAGMA user_version=6;");
+    api.store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; PRAGMA user_version=6;");
     await api.close(); api = null;
     api = createIshaanServer({ dbPath, allowDevAuth: true }); base = await api.listen(0);
     assert.equal(api.store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

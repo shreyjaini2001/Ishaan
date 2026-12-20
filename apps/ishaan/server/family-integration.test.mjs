@@ -204,7 +204,7 @@ test("stable request IDs survive retries, edits, restarts and migration from sch
     await current.call(200, owner, "POST", "/api/saved/ISH-1002", { saved: true });
     const media = await current.call(201, owner, "POST", "/api/profiles/ISH-1001/media", { kind: "photo", data: fictionalPhoto().toString("base64") });
     // Exercise the released schema-three shape, not an artificially downgraded version number alone.
-    current.api.store.db.exec("DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; PRAGMA user_version=3;");
+    current.api.store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; PRAGMA user_version=3;");
     await current.close();
     current = await setup(t, { dbPath, seed: false });
     assert.equal(current.api.store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

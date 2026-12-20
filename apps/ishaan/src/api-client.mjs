@@ -12,6 +12,12 @@ export class IshaanApiError extends Error {
   }
 }
 
+// Delivery deduplication only; this key is not an authentication credential.
+let requestSequence = 0;
+export function createRequestId() {
+  return `request_${Date.now().toString(36)}_${(++requestSequence).toString(36)}_${Math.random().toString(36).slice(2)}`;
+}
+
 export function createApiClient({
   baseUrl,
   fetchImpl = globalThis.fetch,
@@ -157,6 +163,19 @@ export function createApiClient({
       return result;
     },
     me: () => request("/me"),
+    listMatchmakers: () => request("/support/matchmakers"),
+    listSupportRequests: (query = {}) =>
+      request(`/support/requests?${queryString(query)}`),
+    createSupportRequest: (input, requestId) =>
+      request("/support/requests", {
+        method: "POST", body: input, idempotencyKey: requestId,
+      }),
+    listStaffRequests: (query = {}) =>
+      request(`/staff/requests?${queryString(query)}`),
+    resolveSupportRequest: (id, input, requestId) =>
+      request(`/staff/requests/${key(id)}/resolve`, {
+        method: "POST", body: input, idempotencyKey: requestId,
+      }),
     listParivaars: () => request("/catalogue/parivaars"),
     listCatalogueSubmissions: (query = {}) =>
       request(`/catalogue/submissions?${queryString(query)}`),
