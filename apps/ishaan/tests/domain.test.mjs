@@ -429,6 +429,9 @@ test("sample biodata is a valid structured PDF with a fictional label", () => {
   const pdf = exampleBiodata(initial().profiles[1]);
   assert.ok(pdf.startsWith("%PDF-1.4"));
   assert.match(pdf, /FICTIONAL DEMO/);
+  assert.ok(pdf.includes("Height: 5 ft 5 in \\(165 cm\\)"));
+  assert.ok(exampleBiodata({ ...initial().profiles[1], height: null }).includes("Height: Unknown"));
+  assert.ok(!exampleBiodata({ ...initial().profiles[1], height: null }).includes("Unknown cm"));
   assert.match(pdf, /startxref\n\d+\n%%EOF$/);
   const offset = Number(pdf.match(/startxref\n(\d+)/)[1]);
   assert.equal(pdf.slice(offset, offset + 4), "xref");

@@ -43,10 +43,13 @@ test("Hindi quantities round-trip to canonical digits without altering IDs or da
   }
 });
 
-test("height labels localize the unit and distinguish missing height from zero", () => {
-  assert.equal(formatHeight(165, "hi"), "१६५ सेमी");
-  assert.equal(formatHeight(175.26, "hi"), "१७५.२६ सेमी");
-  assert.equal(formatHeight(165, "en"), "165 cm");
+test("height labels show both units, localize quantities and preserve unknown values", () => {
+  assert.equal(formatHeight(165, "hi"), "५ फ़ीट ५ इंच (१६५ सेमी)");
+  assert.equal(formatHeight(175.26, "hi"), "५ फ़ीट ९ इंच (१७५.२६ सेमी)");
+  assert.equal(formatHeight(165, "en"), "5 ft 5 in (165 cm)");
+  assert.equal(formatHeight(175.26, "en"), "5 ft 9 in (175.26 cm)");
+  assert.equal(formatHeight(176.53, "en"), "5 ft 9.5 in (176.53 cm)");
+  assert.equal(formatHeight(182.879, "en"), "6 ft 0 in (182.879 cm)");
   for (const value of [null, undefined, "", " ", "Unknown", 0, -1, NaN, Infinity]) {
     assert.equal(formatHeight(value, "hi"), "अज्ञात");
     assert.equal(formatHeight(value, "en"), "Unknown");

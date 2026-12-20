@@ -1,3 +1,5 @@
+import { formatHeight } from "./display.mjs";
+
 export function exampleBiodata(profile) {
   const clean = (v) =>
     String(v ?? "Unknown")
@@ -10,7 +12,7 @@ export function exampleBiodata(profile) {
     `Name: ${profile.name}`,
     `Ishaan ID: ${profile.id}`,
     `Date of birth: ${profile.dob}`,
-    `Height: ${profile.height ?? "Unknown"} cm`,
+    `Height: ${formatHeight(profile.height, "en")}`,
     `City: ${profile.city}`,
     `Education: ${profile.education}`,
     `Occupation: ${profile.job}`,

@@ -4,7 +4,7 @@ This increment addresses the Hindi discovery and interest-inbox review after pha
 
 ## Try it
 
-Choose Hindi. The wordmark reads **ईशान**, using the existing symbol. The fictional candidate Ananya appears as **अनन्या जैन**; her height reads **१६५ सेमी**. Ages, counts, contact-number labels and known catalogue values use Hindi display. Ishaan IDs remain unchanged. Inputs, stored phone numbers, verification codes and identifiers keep their canonical values. Age/height filters accept Hindi digits, and known displayed Hindi names, occupations and education labels are searchable.
+Choose Hindi. The wordmark reads **ईशान**, using the existing symbol. The fictional candidate Ananya appears as **अनन्या जैन**; her height reads **५ फ़ीट ५ इंच (१६५ सेमी)**. Profile cards and details show feet/inches alongside centimetres in both languages, with converted inches rounded to one decimal place. Ages, counts, contact-number labels and known catalogue values use Hindi display. Ishaan IDs remain unchanged. Inputs, stored phone numbers, verification codes and identifiers keep their canonical values. Age/height filters accept Hindi digits, and known displayed Hindi names, occupations and education labels are searchable.
 
 Send an interest in the fictional demo, switch to the recipient, and open **Notifications / सूचनाएँ**. In connected mode, sign in separately as the recipient using the existing development workflow. Open the notification to view the authorized interest. Marking an event read affects only that account. Sign in again to verify that connected read status persists.
 

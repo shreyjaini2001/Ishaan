@@ -44,6 +44,7 @@ npm run test:server
 - Stable local Ishaan IDs; former WhatsApp IDs and source-qualified event codes remain separate. Search also accepts event code, event name, and year, including Hindi digits. Duplicate historical codes return separate candidates. A paused profile retains its identity.
 - Candidate-approved management levels; managers cannot approve themselves or access candidate-private pings. Historical ping names and relationship labels are retained.
 - Recipient selection shows the relationship to the candidate. Private bookmarks are separate from outward interest messages.
+- Profile cards, profile details and generated English sample biodatas show feet/inches alongside centimetres. Converted inches use one decimal place; canonical centimetres and filter behavior are unchanged. The profile form accepts either unit.
 - Local PDF attachment/download, a primary image and photo gallery, device-local drafts and state persistence.
 - Recorded relationship paths, new/existing-person selection, reported vs confirmed links, social-link distinction, and ancestry-cycle rejection.
 - Controlled example dropdowns and a tested canonical Porwad/Porwaad alias rule. Fuzzy catalogue suggestions, submissions, and full catalogue expansion remain pending.
