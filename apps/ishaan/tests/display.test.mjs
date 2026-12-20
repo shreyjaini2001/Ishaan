@@ -48,7 +48,13 @@ test("height labels show both units, localize quantities and preserve unknown va
   assert.equal(formatHeight(175.26, "hi"), "५ फ़ीट ९ इंच (१७५.२६ सेमी)");
   assert.equal(formatHeight(165, "en"), "5 ft 5 in (165 cm)");
   assert.equal(formatHeight(175.26, "en"), "5 ft 9 in (175.26 cm)");
-  assert.equal(formatHeight(176.53, "en"), "5 ft 9.5 in (176.53 cm)");
+  assert.equal(formatHeight(176.4, "en"), "5 ft 9 in (176.4 cm)");
+  assert.equal(formatHeight(176.53, "en"), "5 ft 10 in (176.53 cm)");
+  assert.equal(formatHeight(176.53, "hi"), "५ फ़ीट १० इंच (१७६.५३ सेमी)");
+  assert.equal(formatHeight(153.67, "en"), "5 ft 1 in (153.67 cm)");
+  assert.equal(formatHeight(161.29, "hi"), "५ फ़ीट ४ इंच (१६१.२९ सेमी)");
+  assert.equal(formatHeight(153.669999, "en"), "5 ft 0 in (153.669999 cm)");
+  assert.equal(formatHeight(182, "en"), "6 ft 0 in (182 cm)");
   assert.equal(formatHeight(182.879, "en"), "6 ft 0 in (182.879 cm)");
   for (const value of [null, undefined, "", " ", "Unknown", 0, -1, NaN, Infinity]) {
     assert.equal(formatHeight(value, "hi"), "अज्ञात");

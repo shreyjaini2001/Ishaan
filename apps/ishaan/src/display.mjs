@@ -1,5 +1,3 @@
-import { cmToFeetInches } from "./profile-fields.mjs";
-
 /** Display-only translations for the controlled catalogue and fictional demo data.
  * User-entered names and prose need their owner's reviewed Hindi spelling; never
  * guess it or replace canonical fields with these labels when saving/searching.
@@ -90,7 +88,11 @@ export function formatNumber(value, lang) {
 export function formatHeight(value, lang) {
   if (value == null || String(value).trim() === "" || !Number.isFinite(Number(value)) || Number(value) <= 0)
     return lang === "hi" ? "अज्ञात" : "Unknown";
-  const { feet, inches } = cmToFeetInches(value);
+  // Round the total once so twelve inches carries into the next foot.
+  const convertedInches = Number(value) / 2.54;
+  // Compensate only for floating-point noise at an exact half-inch boundary.
+  const totalInches = Math.round(convertedInches + Number.EPSILON * convertedInches);
+  const feet = Math.floor(totalInches / 12), inches = totalInches % 12;
   return `${formatNumber(feet, lang)} ${lang === "hi" ? "फ़ीट" : "ft"} ${formatNumber(inches, lang)} ${lang === "hi" ? "इंच" : "in"} (${formatNumber(value, lang)} ${lang === "hi" ? "सेमी" : "cm"})`;
 }
 
