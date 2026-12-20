@@ -5,6 +5,7 @@ import {
   validateAdditionalProfileFields,
 } from "./profile-fields.mjs";
 import { displayText } from "./display.mjs";
+import { normalizeProfileExtras, profileExtrasInput, safeProfileExtras } from "./profile-extras.mjs";
 export const SCHEMA_VERSION = 2;
 export const preferredContact = (profile) =>
   profile?.contacts?.find((c) => c.preferred) ?? profile?.contacts?.[0] ?? null;
@@ -425,7 +426,7 @@ export function migrateState(saved) {
     !Array.isArray(saved.pings)
   )
     throw new Error("incompatible");
-  if (saved.version === SCHEMA_VERSION) return saved;
+  if (saved.version === SCHEMA_VERSION) return { ...saved, profiles: saved.profiles.map(profile => ({ ...profile, ...safeProfileExtras(profile) })) };
   return {
     ...saved,
     version: SCHEMA_VERSION,
@@ -437,7 +438,7 @@ export function migrateState(saved) {
       }));
       return {
         ...publicProfile,
-        ...normalizeAdditionalProfileFields({ ...publicProfile, contacts }),
+        ...normalizeAdditionalProfileFields({ ...publicProfile, ...safeProfileExtras(publicProfile), contacts }),
       };
     }),
   };
@@ -680,6 +681,9 @@ export function updateProfile(state, id, changes) {
     "children",
     "eventId",
     "contacts",
+    "socialLinks",
+    "parentWork",
+    "familyBusiness",
   ];
   const safe = Object.fromEntries(
     keys
@@ -691,6 +695,7 @@ export function updateProfile(state, id, changes) {
   const merged = {
     ...previous,
     ...safe,
+    ...normalizeProfileExtras(profileExtrasInput(safe), previous),
     primaryDemo: !(safe.photos ?? previous.photos)?.length,
   };
   const errors = validateDraft(merged, { skipVerification: true });

@@ -408,6 +408,11 @@ const strings = {
   motherName: ["Mother’s name", "माता का नाम"],
   photo: ["Primary photo", "मुख्य तस्वीर"],
   uploadPhoto: ["Add photos", "तस्वीरें जोड़ें"],
+  photoHelp: ["Add up to 5 JPEG or PNG photos, up to 2 MB per photo.", "अधिकतम ५ JPEG या PNG तस्वीरें जोड़ें, हर तस्वीर २ एमबी तक।"],
+  photoTooLarge: ["This photo is larger than 2 MB. Choose a smaller JPEG or PNG photo.", "यह तस्वीर २ एमबी से बड़ी है। छोटी JPEG या PNG तस्वीर चुनें।"],
+  photoInvalid: ["Choose a readable JPEG or PNG photo.", "पढ़ी जा सकने वाली JPEG या PNG तस्वीर चुनें।"],
+  photoReadFailed: ["This photo could not be read. Choose it again or try another photo.", "यह तस्वीर पढ़ी नहीं जा सकी। इसे फिर चुनें या दूसरी तस्वीर आज़माएं।"],
+  photoSelectionLimit: ["You can add {remaining} more photos. Choose a smaller selection; no photos from this selection were added.", "आप {remaining} और तस्वीरें जोड़ सकते हैं। कम तस्वीरें चुनें; इस चयन की कोई तस्वीर नहीं जोड़ी गई है।"],
   demoPortrait: ["Use an illustrated demo portrait", "डेमो चित्र चुनें"],
   uploadPdf: ["Attach a PDF", "PDF जोड़ें"],
   pdfHelp: [

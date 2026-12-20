@@ -9,6 +9,9 @@ import { cities, validateDraft } from "./domain.mjs";
 import { INITIAL_PARIVAARS } from "./catalogue.mjs";
 import { ParivaarPicker } from "./catalogue-ui";
 import { pickBiodata, pickPhotos } from "./media";
+import { emptyProfileExtras } from "./profile-extras.mjs";
+import { ProfileExtrasEditor, ProfileExtrasSummary } from "./profile-extras-ui";
+import { profileExtraFieldLabel } from "./profile-extras-i18n";
 import {
   siblingCountKeys,
   contactRelations,
@@ -19,6 +22,7 @@ import {
   validateAdditionalProfileFields,
 } from "./profile-fields.mjs";
 export const blankDraft = () => ({
+  ...emptyProfileExtras(),
   name: "",
   dob: "",
   gender: "",
@@ -86,6 +90,12 @@ export function ProfileForm({
           height: String(initial.height ?? ""),
           branches: { ...blankDraft().branches, ...initial.branches },
           familyIds: Object.hasOwn(initial, "familyIds") ? { ...initial.familyIds } : undefined,
+          socialLinks: { ...emptyProfileExtras().socialLinks, ...initial.socialLinks },
+          parentWork: {
+            father: { ...emptyProfileExtras().parentWork.father, ...initial.parentWork?.father },
+            mother: { ...emptyProfileExtras().parentWork.mother, ...initial.parentWork?.mother },
+          },
+          familyBusiness: { ...emptyProfileExtras().familyBusiness, ...initial.familyBusiness },
           phone: initial.phone ?? "",
           siblingSummary: {
             ...blankDraft().siblingSummary,
@@ -211,11 +221,16 @@ export function ProfileForm({
         if (result) set("biodata", result);
       } else {
         const result = await pickPhotos();
-        if (result.length)
-          set("photos", [...(draft.photos ?? []), ...result].slice(0, 5));
+        const remaining = Math.max(0, 5 - (draft.photos?.length ?? 0));
+        if (result.length > remaining) {
+          notify(t("photoSelectionLimit").replace("{remaining}", formatNumber(remaining, lang)));
+          return;
+        }
+        if (result.length) set("photos", [...(draft.photos ?? []), ...result]);
       }
-    } catch {
-      notify(t("fileError"));
+    } catch (error: any) {
+      const code = error?.code ?? error?.message;
+      notify(t(["photoTooLarge", "photoInvalid", "photoReadFailed"].includes(code) ? code : "fileError"));
     } finally {
       setBusy(false);
     }
@@ -258,7 +273,7 @@ export function ProfileForm({
                   <Button
                     variant="outline"
                     onPress={() => upload("photo")}
-                    disabled={busy}
+                    disabled={busy || draft.photos.length >= 5}
                   >
                     {t("uploadPhoto")}
                   </Button>
@@ -275,6 +290,7 @@ export function ProfileForm({
                   </Button>
                 )}
               </View>
+              <Txt style={ui.small}>{t("photoHelp")}</Txt>
               {!connectedPortrait && (
                 <Txt style={ui.small}>
                   {draft.photos.length
@@ -507,6 +523,7 @@ export function ProfileForm({
           </View>
           {optionalOpen && (
             <>
+              <ProfileExtrasEditor lang={lang} draft={draft} errors={errors} onChange={set} />
               {["dadi", "nana", "nani"].map((branch) => (
                 <ParivaarPicker
                   key={branch}
@@ -847,6 +864,7 @@ export function ProfileForm({
               </Txt>
             </View>
           </View>
+          <ProfileExtrasSummary profile={draft} lang={lang} includeSocialText />
           <Txt style={ui.body}>{t("accessBody")}</Txt>
           <Txt style={ui.small}>{t("accessPrivacy")}</Txt>
           <View
@@ -885,7 +903,7 @@ export function ProfileForm({
       )}
       {errors.length > 0 && (
         <Txt accessibilityRole="alert" style={{ color: C.error }}>
-          {t("fixFields")}: {errors.map((e) => t(e)).join(", ")}
+          {t("fixFields")}: {errors.map((e) => profileExtraFieldLabel(lang, e) ?? t(e)).join(", ")}
         </Txt>
       )}
       <View

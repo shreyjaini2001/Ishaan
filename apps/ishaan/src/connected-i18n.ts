@@ -167,7 +167,7 @@ const text: Record<string, readonly [string, string]> = {
   profileFiles: ["Photos & biodata", "तस्वीरें और बायोडाटा"],
   connectedPhotoHelp: [
     "Add up to five JPEG or PNG photos, up to 2 MB each. The main photo appears in Discover.",
-    "JPEG या PNG की अधिकतम पाँच तस्वीरें जोड़ें। हर तस्वीर 2 MB तक की हो सकती है। मुख्य तस्वीर खोज में दिखती है।",
+    "अधिकतम ५ JPEG या PNG तस्वीरें जोड़ें। हर तस्वीर २ एमबी तक की हो सकती है। मुख्य तस्वीर खोज में दिखती है।",
   ],
   addOnePhoto: ["Add a photo", "एक तस्वीर जोड़ें"],
   galleryPhoto: ["Photo", "तस्वीर"],
@@ -234,6 +234,7 @@ const text: Record<string, readonly [string, string]> = {
   mediaError: ["The file operation failed. Please try again.", "फ़ाइल का काम पूरा नहीं हुआ। दोबारा कोशिश करें।"],
   invalid_media_data: ["This file could not be read.", "यह फ़ाइल पढ़ी नहीं जा सकी।"],
   media_too_large: ["Use a photo up to 2 MB or a PDF up to 5 MB.", "2 MB तक की तस्वीर या 5 MB तक की PDF चुनें।"],
+  photo_too_large: ["This photo is larger than 2 MB. Choose a smaller JPEG or PNG photo.", "यह तस्वीर २ एमबी से बड़ी है। छोटी JPEG या PNG तस्वीर चुनें।"],
   body_too_large: ["This file exceeds the upload limit.", "यह फ़ाइल अपलोड की सीमा से बड़ी है।"],
   invalid_photo: ["Choose a readable JPEG or PNG photo.", "पढ़ी जा सकने वाली JPEG या PNG तस्वीर चुनें।"],
   photo_limit: ["This profile already has five photos.", "इस प्रोफ़ाइल में पहले से पाँच तस्वीरें हैं।"],

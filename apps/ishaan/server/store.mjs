@@ -10,6 +10,7 @@ import { RepliesStore, migrateReplies } from "./replies-store.mjs";
 import { CatalogueStore, migrateCatalogue } from "./catalogue-store.mjs";
 import { StaffStore, migrateStaff } from "./staff-store.mjs";
 import { catalogueLabels, normalizeCatalogueName, resolveParivaar } from "../src/catalogue.mjs";
+import { safeProfileExtras } from "../src/profile-extras.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -241,6 +242,7 @@ export class IshaanStore {
     data = this.catalogue.profile(data);
     const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "familyIds", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
     const projection = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
+    Object.assign(projection, safeProfileExtras(data));
     const primary = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND position=0").get(data.id);
     if (primary) projection.primaryPhotoId = primary.id;
     return projection;

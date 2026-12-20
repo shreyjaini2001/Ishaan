@@ -1,5 +1,6 @@
 import { ageAt, canonicalSamaj } from "../src/domain.mjs";
 import { asciiDigits } from "../src/profile-fields.mjs";
+import { normalizeProfileExtras, profileExtrasInput } from "../src/profile-extras.mjs";
 
 export class ApiError extends Error {
   constructor(status, code, fields) {
@@ -42,12 +43,14 @@ export function requestKey(value) {
 const RELATIONS = ["self", "father", "mother", "brother", "sister", "mama", "mami", "mausi", "mausa", "chacha", "chachi", "bua", "fufa", "dadaji", "dadiji", "nanaji", "naniji", "relative", "friend"];
 export const MANAGER_RELATIONS = RELATIONS.filter((r) => !["self", "friend"].includes(r));
 export const LEVELS = ["reader", "restricted", "full"];
-const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "familyIds", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId"];
+const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "familyIds", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId", "socialLinks", "parentWork", "familyBusiness"];
 
 export function profileInput(input, previous = null, now = new Date()) {
   object(input, FIELDS);
   const data = { ...(previous ?? {}), ...input };
   const result = {};
+  try { Object.assign(result, normalizeProfileExtras(profileExtrasInput(input), previous ?? {})); }
+  catch (error) { fail(400, "validation", error.fields ?? ["profileExtras"]); }
   for (const key of ["name", "city", "education"]) result[key] = text(data[key], key, { required: true });
   for (const key of ["workCity", "job", "company", "surname", "father", "mother", "formerId"]) result[key] = text(data[key], key);
   result.about = text(data.about, "about", { max: 2000 });

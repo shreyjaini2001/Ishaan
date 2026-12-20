@@ -29,7 +29,9 @@ import { connectedTr } from "./connected-i18n";
 import { relationshipLabel } from "./i18n";
 import { ageAt } from "./domain.mjs";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
-import { asciiDigits } from "./profile-fields.mjs";
+import { ageFilterOptions, heightFilterOptions, setFilterBound } from "./filter-options.mjs";
+import { ProfileExtrasDetails } from "./profile-extras-ui";
+import { profileExtraFieldLabel } from "./profile-extras-i18n";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
 import { ConnectedNotifications } from "./notification-center";
@@ -289,6 +291,8 @@ export default function ConnectedApp({
             {t("fixFields")}:{" "}
             {state.error.fields
               .map((field: string) => {
+                const extraLabel = profileExtraFieldLabel(lang, field);
+                if (extraLabel) return extraLabel;
                 const key =
                   field.split(".").find((part) => !/^\d+$/.test(part)) ??
                   "invalid";
@@ -1182,12 +1186,12 @@ export default function ConnectedApp({
           onChangeText={(v: string) => setQuery({ ...query, education: v })}
         />
         {["minAge", "maxAge", "minHeight", "maxHeight"].map((key) => (
-          <Field
+          <Select
             key={key}
             label={t(key)}
-            value={n(query[key] ?? "")}
-            keyboardType="numeric"
-            onChangeText={(v: string) => setQuery({ ...query, [key]: asciiDigits(v) })}
+            value={String(query[key] ?? "")}
+            options={(key.endsWith("Age") ? ageFilterOptions : heightFilterOptions)(lang, query[key] ?? "")}
+            onChange={(v: string) => setQuery((previous: any) => setFilterBound(previous, key, v))}
           />
         ))}
         <ErrorNotice />
@@ -1520,6 +1524,7 @@ function ProfileDetails({ profile: p, lang, session, scope, parivaars }: any) {
         {fact("workCity", p.workCity)}
       </View>
       <View style={ui.divider} />
+      <ProfileExtrasDetails profile={p} lang={lang} />
       <ConnectedMedia key={`${scope}:${p.id}:detail`} session={session} scope={scope} profile={p} lang={lang} mode="detail" />
       <View style={ui.divider} />
       <Txt style={ui.h2}>{t("familyDetails")}</Txt>

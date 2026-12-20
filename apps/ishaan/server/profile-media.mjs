@@ -1,8 +1,7 @@
 import sharp from "sharp";
 import { fail, object, oneOf } from "./validation.mjs";
 
-const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
-const BIODATA_MAX_BYTES = 5 * 1024 * 1024;
+import { PHOTO_MAX_BYTES, BIODATA_MAX_BYTES } from "../src/media-limits.mjs";
 export const MAX_MEDIA_JSON_BYTES = 4 * Math.ceil(BIODATA_MAX_BYTES / 3) + 1024;
 
 function decode(data, maxBytes) {

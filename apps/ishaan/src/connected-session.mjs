@@ -2,6 +2,7 @@ import {
   asciiDigits,
   normalizeAdditionalProfileFields,
 } from "./profile-fields.mjs";
+import { PROFILE_EXTRA_KEYS, normalizeProfileExtras, profileExtrasInput } from "./profile-extras.mjs";
 
 /** The development service is never inferred from a hosted URL or a saved demo. */
 export function resolveDevelopmentEndpoint(value) {
@@ -46,9 +47,19 @@ const profileKeys = [
   "siblingSummary",
   "children",
   "eventId",
+  "socialLinks",
+  "parentWork",
+  "familyBusiness",
 ];
 export function profilePayload(draft) {
   const source = { ...draft, ...normalizeAdditionalProfileFields(draft) };
+  const extras = profileExtrasInput(draft);
+  // Keep a partial patch partial. In particular, editing one social platform
+  // or one parent's role must not send empty values for omitted sibling fields.
+  const normalizedExtras = normalizeProfileExtras(extras, { familyBusiness: { status: "yes" } });
+  const selected = (input, normalized) => Object.fromEntries(Object.keys(input).filter(key => input[key] !== undefined).map(key => [key, input[key] && typeof input[key] === "object" ? selected(input[key], normalized[key]) : normalized[key]]));
+  for (const key of PROFILE_EXTRA_KEYS) delete source[key];
+  Object.assign(source, selected(extras, normalizedExtras));
   source.height =
     draft.height === "" || draft.height == null
       ? null

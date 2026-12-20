@@ -4,24 +4,23 @@ import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { exampleBiodata } from "./biodata.mjs";
+import { PHOTO_MAX_BYTES, BIODATA_MAX_BYTES, MAX_PROFILE_PHOTOS, decodedBase64Length, photoDataUrl } from "./media-limits.mjs";
 
 const connectedLimits = {
-  biodata: 5 * 1024 * 1024,
-  photo: 2 * 1024 * 1024,
+  biodata: BIODATA_MAX_BYTES,
+  photo: PHOTO_MAX_BYTES,
 };
 
 const mediaFailure = (code: string) => Object.assign(new Error(code), { code });
 
 function checkConnectedSize(size: number, limit: number) {
-  if (size > limit) throw mediaFailure("media_too_large");
+  if (size > limit) throw mediaFailure(limit === PHOTO_MAX_BYTES ? "photo_too_large" : "media_too_large");
   if (size <= 0) throw mediaFailure("invalid_media_data");
 }
 
-function decodedLength(data: string) {
-  return (
-    (data.length * 3) / 4 -
-    (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0)
-  );
+function checkConnectedPhoto(data: string) {
+  try { photoDataUrl(data); }
+  catch (error: any) { throw mediaFailure(error.code === "photoTooLarge" ? "photo_too_large" : "invalid_photo"); }
 }
 
 function blobBase64(blob: Blob): Promise<string> {
@@ -74,7 +73,8 @@ async function pickConnectedDocument(kind: "biodata" | "photo") {
         encoding: FileSystem.EncodingType.Base64,
       });
     }
-    checkConnectedSize(decodedLength(data), limit);
+    checkConnectedSize(decodedBase64Length(data), limit);
+    if (kind === "photo") checkConnectedPhoto(data);
     if (kind === "biodata" && !data.startsWith("JVBERi0"))
       throw mediaFailure("malformed_biodata");
     return { name: item.name, data };
@@ -102,7 +102,7 @@ export async function pickConnectedPhoto() {
   const item = result.assets[0];
   try {
     if (!item.base64) throw mediaFailure("invalid_photo");
-    checkConnectedSize(decodedLength(item.base64), connectedLimits.photo);
+    checkConnectedPhoto(item.base64);
     return item.base64;
   } finally {
     await removePickerCopy(item.uri, "ImagePicker");
@@ -201,16 +201,16 @@ export async function pickPhotos() {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     allowsMultipleSelection: true,
-    selectionLimit: 4,
+    selectionLimit: MAX_PROFILE_PHOTOS,
     base64: true,
     quality: 0.65,
   });
   if (result.canceled) return [];
-  return result.assets.map((asset) => {
-    if (!asset.base64 || asset.base64.length > 2_000_000)
-      throw new Error("fileError");
-    return `data:image/jpeg;base64,${asset.base64}`;
-  });
+  try {
+    return result.assets.map((asset) => photoDataUrl(asset.base64));
+  } finally {
+    if (Platform.OS !== "web") await Promise.all(result.assets.map((asset) => removePickerCopy(asset.uri, "ImagePicker")));
+  }
 }
 export async function downloadBiodata(profile: any) {
   const fileName = `${profile.id}-biodata.pdf`;

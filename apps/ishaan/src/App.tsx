@@ -62,7 +62,8 @@ import { DemoCatalogue } from "./catalogue-ui";
 import { catalogueTr } from "./catalogue-i18n";
 import { downloadBiodata } from "./media";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
-import { asciiDigits } from "./profile-fields.mjs";
+import { ageFilterOptions, heightFilterOptions, setFilterBound } from "./filter-options.mjs";
+import { ProfileExtrasDetails } from "./profile-extras-ui";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
 import { NotificationCenter } from "./notification-center";
@@ -222,7 +223,7 @@ export default function App({
     ...values.map((value) => ({ value, label: d(t(value)) })),
   ];
   const setFilter = (key: string, value: any) =>
-    setFilters((f: any) => ({ ...f, [key]: value }));
+    setFilters((f: any) => ["minAge", "maxAge", "minHeight", "maxHeight"].includes(key) ? setFilterBound(f, key, value) : ({ ...f, [key]: value }));
   const switchMember = (id: string) => {
     const available = representedOptions(state, id);
     setState((s: any) => ({
@@ -1787,19 +1788,19 @@ export default function App({
           onChange={(v: string) => setFilter("gender", v)}
         />
         <View style={ui.row}>
-          <Field
+          <Select
             style={{ flex: 1 }}
             label={t("minAge")}
-            value={n(filters.minAge ?? "")}
-            keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("minAge", asciiDigits(v))}
+            value={String(filters.minAge ?? "")}
+            options={ageFilterOptions(lang, filters.minAge ?? "")}
+            onChange={(v: string) => setFilter("minAge", v)}
           />
-          <Field
+          <Select
             style={{ flex: 1 }}
             label={t("maxAge")}
-            value={n(filters.maxAge ?? "")}
-            keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("maxAge", asciiDigits(v))}
+            value={String(filters.maxAge ?? "")}
+            options={ageFilterOptions(lang, filters.maxAge ?? "")}
+            onChange={(v: string) => setFilter("maxAge", v)}
           />
         </View>
         <Select
@@ -1812,19 +1813,19 @@ export default function App({
           onChange={(v: string) => setFilter("city", v)}
         />
         <View style={ui.row}>
-          <Field
+          <Select
             style={{ flex: 1 }}
             label={t("minHeight")}
-            value={n(filters.minHeight ?? "")}
-            keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("minHeight", asciiDigits(v))}
+            value={String(filters.minHeight ?? "")}
+            options={heightFilterOptions(lang, filters.minHeight ?? "")}
+            onChange={(v: string) => setFilter("minHeight", v)}
           />
-          <Field
+          <Select
             style={{ flex: 1 }}
             label={t("maxHeight")}
-            value={n(filters.maxHeight ?? "")}
-            keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("maxHeight", asciiDigits(v))}
+            value={String(filters.maxHeight ?? "")}
+            options={heightFilterOptions(lang, filters.maxHeight ?? "")}
+            onChange={(v: string) => setFilter("maxHeight", v)}
           />
         </View>
         <Field
@@ -1937,6 +1938,7 @@ export default function App({
             <View style={ui.divider} />
             <Txt style={ui.h2}>{t("about")}</Txt>
             <Txt style={ui.body}>{selected.about || t("unknown")}</Txt>
+            <ProfileExtrasDetails profile={selected} lang={lang} />
             <Txt style={ui.h2}>{t("familyDetails")}</Txt>
             {!!selected.eventId && (
               <View style={{ gap: 5 }}>

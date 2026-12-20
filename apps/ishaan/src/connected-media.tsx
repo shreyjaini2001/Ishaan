@@ -41,7 +41,7 @@ type MediaSession = {
 };
 
 export function mediaErrorText(lang: Language, error: unknown) {
-  const code = (error as { code?: unknown } | null)?.code;
+  const code = (error as { code?: unknown; message?: unknown } | null)?.code ?? (error as { message?: unknown } | null)?.message;
   const message = typeof code === "string" ? connectedTr(lang, code) : "";
   return message && message !== code ? message : connectedTr(lang, "mediaError");
 }
