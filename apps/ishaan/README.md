@@ -103,6 +103,8 @@ The narrowly scoped minimatch override applies only to Expo's fingerprint depend
 
 ## Verification
 
-TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/phase-five.md). Native bundle exports establish bundling compatibility. Browser interaction, physical device and store release checks remain separate.
+The [Hindi display, candidate-first inbox and notification guide](../../project-docs/hindi-inbox-notifications.md) describes the latest review changes. The notification bell shows account-private interest activity and replies in both demo and connected modes. It does not send push, SMS or email. Unknown user-entered names retain their original spelling until a member-confirmed Hindi version is available.
+
+TypeScript, server and domain checks are provided by the commands above. See the current [verification record](../../project-docs/hindi-inbox-notifications.md). Native bundle exports establish bundling compatibility. Browser interaction, physical device and store release checks remain separate.
 
 The private web deployment uses `.openai/hosting.json` and the Sites source/package workflow. `dist`, dependencies, generated native exports, environment files, and local runtime state are excluded from source control.

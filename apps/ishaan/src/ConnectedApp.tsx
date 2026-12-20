@@ -25,6 +25,11 @@ import { familyTr } from "./family-i18n";
 import { connectedTr } from "./connected-i18n";
 import { relationshipLabel } from "./i18n";
 import { ageAt, families } from "./domain.mjs";
+import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
+import { asciiDigits } from "./profile-fields.mjs";
+import { groupInterestPings, pingDirection } from "./inbox.mjs";
+import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
+import { ConnectedNotifications } from "./notification-center";
 
 const levels = ["reader", "restricted", "full"];
 const managerRelations = [
@@ -51,6 +56,8 @@ export default function ConnectedApp({
     session.getSnapshot,
   );
   const t = (key: string) => connectedTr(lang, key);
+  const d = (value: any) => displayText(value, lang);
+  const n = (value: any) => formatNumber(value, lang);
   const { width } = useWindowDimensions();
   const wide = width >= 860;
   const [tab, setTab] = useState("discover");
@@ -112,7 +119,7 @@ export default function ConnectedApp({
   };
   const options = (keys: string[], allowEmpty = false) => [
     ...(allowEmpty ? [{ value: "", label: t("any") }] : []),
-    ...keys.map((value) => ({ value, label: t(value) })),
+    ...keys.map((value) => ({ value, label: d(t(value)) })),
   ];
   const label = (person: any) =>
     relationshipLabel(
@@ -306,7 +313,7 @@ export default function ConnectedApp({
             fileId={profile.primaryPhotoId}
             width={width < 500 ? 90 : 114}
             height={width < 500 ? 112 : 140}
-            label={`${profile.name} · ${t(profile.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
+            label={`${d(profile.name)} · ${t(profile.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
           />
           <View style={{ flex: 1, gap: 5 }}>
             <Txt style={ui.small}>
@@ -314,28 +321,28 @@ export default function ConnectedApp({
               {managed ? ` · ${t(profile.status)}` : ""}
             </Txt>
             <Txt accessibilityRole="header" style={ui.h2}>
-              {profile.name}
+              {d(profile.name)}
             </Txt>
             <Txt style={ui.label}>
               {[
                 ageAt(profile.dob) === null
                   ? ""
-                  : `${ageAt(profile.dob)} ${t("years")}`,
-                profile.height ? `${profile.height} cm` : "",
-                profile.city,
+                  : `${n(ageAt(profile.dob))} ${t("years")}`,
+                profile.height ? formatHeight(profile.height, lang) : "",
+                d(profile.city),
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </Txt>
             <Txt style={ui.small}>
-              {t("father")}: {profile.father || t("unknown")}
+              {t("father")}: {d(profile.father) || t("unknown")}
             </Txt>
             <Txt style={ui.small}>
-              {t("mother")}: {profile.mother || t("unknown")}
+              {t("mother")}: {d(profile.mother) || t("unknown")}
             </Txt>
             <Txt style={ui.label}>
-              {profile.job || t(profile.work)} ·{" "}
-              {profile.family === "Unknown" ? t("unknown") : profile.family}
+              {d(profile.job) || t(profile.work)} ·{" "}
+              {profile.family === "Unknown" ? t("unknown") : d(profile.family)}
             </Txt>
           </View>
         </View>
@@ -351,7 +358,7 @@ export default function ConnectedApp({
               )}
             </Txt>
             <Txt>
-              {contact.phone}
+              {formatPhone(contact.phone, lang)}
               {contact.whatsapp ? " · WhatsApp" : ""}
             </Txt>
           </View>
@@ -532,8 +539,12 @@ export default function ConnectedApp({
             { justifyContent: "space-between", flexWrap: "wrap" },
           ]}
         >
-          <Brand small />
+          <Brand small lang={lang} />
           <View style={ui.wrap}>
+            {isReady && <ConnectedNotifications key={`${state.account.id}:${state.mediaScope}`} lang={lang} session={session} onOpen={async (item: any) => {
+              const loaded = await run(() => session.loadPing(item.pingId));
+              if (loaded) setTab("interests");
+            }} />}
             <Pill active={lang === "en"} onPress={() => onLanguage("en")}>
               English
             </Pill>
@@ -554,7 +565,7 @@ export default function ConnectedApp({
           >
             <View style={{ gap: 3 }}>
               <Txt style={ui.label}>{t("signedInAs")}</Txt>
-              <Txt style={ui.h3}>{state.account?.name}</Txt>
+              <Txt style={ui.h3}>{d(state.account?.name)}</Txt>
             </View>
             <Button variant="outline" onPress={() => leave()}>
               {t("signOut")}
@@ -734,7 +745,7 @@ export default function ConnectedApp({
                 value={state.selectedCandidateId}
                 options={represented.map((entry: any) => ({
                   value: entry.profile.id,
-                  label: `${entry.profile.name} · ${t(entry.relation)} · ${entry.profile.id}`,
+                  label: `${d(entry.profile.name)} · ${t(entry.relation)} · ${entry.profile.id}`,
                 }))}
                 onChange={(id: string) => {
                   setRecipientId("");
@@ -786,7 +797,7 @@ export default function ConnectedApp({
                 </View>
               </View>
               <Txt style={ui.label}>
-                {state.total} {t("results")}
+                {n(state.total)} {t("results")}
               </Txt>
               <View
                 style={[
@@ -831,12 +842,12 @@ export default function ConnectedApp({
                   {t("previousPage")}
                 </Button>
                 <Txt style={ui.small}>
-                  {t("pageOf")} {state.total ? state.query.offset + 1 : 0}–
-                  {Math.min(
+                  {t("pageOf")} {n(state.total ? state.query.offset + 1 : 0)}–
+                  {n(Math.min(
                     state.query.offset + state.profiles.length,
                     state.total,
-                  )}{" "}
-                  / {state.total}
+                  ))}{" "}
+                  / {n(state.total)}
                 </Txt>
                 <Button
                   variant="outline"
@@ -879,7 +890,7 @@ export default function ConnectedApp({
               <Txt accessibilityRole="header" style={ui.title}>
                 {t("serviceInbox")}
               </Txt>
-              <Txt style={ui.body}>{t("serviceInboxHelp")}</Txt>
+              <InterestPrivacyHelp lang={lang} />
               <Button
                 variant="outline"
                 disabled={busy}
@@ -894,8 +905,14 @@ export default function ConnectedApp({
                   body={t("emptyInterestsBody")}
                 />
               )}
-              {state.pings.map((ping: any) => (
-                <View key={ping.id} style={[ui.card, { gap: 12 }]}>
+              {groupInterestPings(state.pings, state.selectedCandidateId,
+                Object.fromEntries(represented.map((entry: any) => [entry.profile.id, entry.profile.name])))
+                .map((group: any) => (
+                <View key={group.key} style={[ui.card, { gap: 18 }]}>
+                  <InterestGroupHeader group={group} lang={lang} />
+                  {group.pings.map((ping: any) => (
+                <View key={ping.id} style={{ gap: 12, paddingVertical: 12 }}>
+                  <InterestDirection direction={pingDirection(ping, group.representedCandidateId)} lang={lang} />
                   <Txt style={ui.h3}>
                     {relationshipLabel(
                       lang,
@@ -931,18 +948,18 @@ export default function ConnectedApp({
                         ping.fromCandidateName,
                         ping.contact.relationDetails,
                       )}{" "}
-                      · {ping.contact.phone}
+                      · {formatPhone(ping.contact.phone, lang)}
                     </Txt>
                   )}
                   <Txt style={ui.small}>
                     {t("visibleTo")}:{" "}
                     {(ping.audience ?? [])
-                      .map((person: any) => person.name)
+                      .map((person: any) => d(person.name))
                       .join(", ")}
                   </Txt>
                   <Txt style={ui.small}>
                     {new Date(ping.createdAt).toLocaleString(
-                      lang === "hi" ? "hi-IN" : "en-IN",
+                      lang === "hi" ? "hi-IN-u-nu-deva" : "en-IN",
                     )}
                   </Txt>
                   {ping.response && (
@@ -989,6 +1006,8 @@ export default function ConnectedApp({
                         ))}
                       </View>
                     )}
+                </View>
+                  ))}
                 </View>
               ))}
               {state.hasMorePings && (
@@ -1093,7 +1112,7 @@ export default function ConnectedApp({
           value={query.family ?? ""}
           options={[
             { value: "", label: t("any") },
-            ...families.map((value) => ({ value, label: value })),
+            ...families.map((value) => ({ value, label: d(value) })),
           ]}
           onChange={(v: string) => setQuery({ ...query, family: v })}
         />
@@ -1106,9 +1125,9 @@ export default function ConnectedApp({
           <Field
             key={key}
             label={t(key)}
-            value={query[key] ?? ""}
+            value={n(query[key] ?? "")}
             keyboardType="numeric"
-            onChangeText={(v: string) => setQuery({ ...query, [key]: v })}
+            onChangeText={(v: string) => setQuery({ ...query, [key]: asciiDigits(v) })}
           />
         ))}
         <ErrorNotice />
@@ -1150,7 +1169,7 @@ export default function ConnectedApp({
                     fileId={formProfile.primaryPhotoId}
                     width={width}
                     height={height}
-                    label={`${formProfile.name} · ${t("mainPhoto")}`}
+                    label={`${d(formProfile.name)} · ${t("mainPhoto")}`}
                   />
                 )
               : undefined}
@@ -1254,7 +1273,7 @@ export default function ConnectedApp({
       </Sheet>
       <Sheet
         visible={isMember && !!state.detail}
-        title={state.detail?.profile.name ?? t("viewProfile")}
+        title={d(state.detail?.profile.name) || t("viewProfile")}
         onClose={() => session.closeDetail()}
       >
         {isMember && state.detail && (
@@ -1324,11 +1343,11 @@ export default function ConnectedApp({
               <Txt style={ui.label}>{t("audiencePreview")}</Txt>
               <Txt>
                 {chosenRecipient?.audience
-                  .map((person: any) => person.name)
+                  .map((person: any) => d(person.name))
                   .join(", ") ?? "—"}
               </Txt>
               <Txt style={ui.body}>
-                {state.interest.remaining} {t("remaining")}
+                {n(state.interest.remaining)} {t("remaining")}
               </Txt>
               <Txt style={ui.small}>{t("sharedLimit")}</Txt>
             </View>
@@ -1346,7 +1365,7 @@ export default function ConnectedApp({
                       current.profile.name,
                       contact.relationDetails,
                     )}{" "}
-                    · {contact.phone}
+                    · {formatPhone(contact.phone, lang)}
                   </Txt>
                 ) : null;
               })()}
@@ -1384,10 +1403,12 @@ export default function ConnectedApp({
 
 function ProfileDetails({ profile: p, lang, session, scope }: any) {
   const t = (key: string) => connectedTr(lang, key);
+  const d = (value: any) => displayText(value, lang);
+  const n = (value: any) => formatNumber(value, lang);
   const fact = (key: string, value: any) => (
     <View key={key} style={{ gap: 4, minWidth: 180, flex: 1 }}>
       <Txt style={ui.label}>{t(key)}</Txt>
-      <Txt>{value || t("unknown")}</Txt>
+      <Txt>{d(value) || t("unknown")}</Txt>
     </View>
   );
   return (
@@ -1400,23 +1421,23 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
           fileId={p.primaryPhotoId}
           width={130}
           height={160}
-          label={`${p.name} · ${t(p.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
+          label={`${d(p.name)} · ${t(p.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
         />
         <View style={{ gap: 6, flex: 1, minWidth: 170 }}>
           <Txt style={ui.small}>
             {p.id} · {t(p.status)}
           </Txt>
-          <Txt style={ui.title}>{p.name}</Txt>
-          <Txt>{p.city}</Txt>
+          <Txt style={ui.title}>{d(p.name)}</Txt>
+          <Txt>{d(p.city)}</Txt>
           {!p.primaryPhotoId && <Txt style={ui.small}>{t("servicePhoto")}</Txt>}
         </View>
       </View>
       <View style={[ui.wrap, { gap: 22 }]}>
         {fact(
           "age",
-          ageAt(p.dob) === null ? null : `${ageAt(p.dob)} ${t("years")}`,
+          ageAt(p.dob) === null ? null : `${n(ageAt(p.dob))} ${t("years")}`,
         )}
-        {fact("height", p.height ? `${p.height} cm` : null)}
+        {fact("height", p.height ? formatHeight(p.height, lang) : null)}
         {fact("marital", t(p.marital))}
         {fact("education", p.education)}
         {fact("job", p.job || t(p.work))}
@@ -1441,7 +1462,7 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
           <Txt style={ui.h3}>{t("siblingSummary")}</Txt>
           {Object.entries(p.siblingSummary).map(([key, value]) => (
             <Txt key={key}>
-              {t(key)}: {value == null ? t("unanswered") : String(value)}
+              {t(key)}: {value == null ? t("unanswered") : n(value)}
             </Txt>
           ))}
         </View>
@@ -1460,7 +1481,7 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
                 } as Record<string, string>
               )[p.children.status] ?? "unanswered",
             )}
-            {p.children.count != null ? ` · ${p.children.count}` : ""}
+            {p.children.count != null ? ` · ${n(p.children.count)}` : ""}
           </Txt>
           {!!p.children.details && (
             <Txt style={ui.body}>{p.children.details}</Txt>
@@ -1487,7 +1508,7 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
             )}
           </Txt>
           <Txt style={ui.body}>
-            {contact.phone}
+            {formatPhone(contact.phone, lang)}
             {contact.preferred ? ` · ${t("preferred")}` : ""}
             {contact.whatsapp ? " · WhatsApp" : ""}
           </Txt>
@@ -1501,7 +1522,7 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
       {p.eventId && (
         <Txt style={ui.small}>
           {t("eventId")}: {p.eventId.code} · {p.eventId.eventName} ·{" "}
-          {p.eventId.year}
+          {n(p.eventId.year)}
         </Txt>
       )}
     </View>

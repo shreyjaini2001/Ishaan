@@ -1,4 +1,5 @@
 import type { Language } from "./i18n";
+import { displayText } from "./display.mjs";
 
 const text: Record<string, readonly [string, string]> = {
   title: ["Family connections", "पारिवारिक संबंध"],
@@ -94,7 +95,7 @@ const text: Record<string, readonly [string, string]> = {
   noPath: ["No connection was found in the permitted recorded information. This does not mean the families are unrelated.", "अनुमति वाली दर्ज जानकारी में कोई रास्ता नहीं मिला। इसका अर्थ यह नहीं है कि परिवारों में कोई संबंध नहीं है।"],
   pathLimit: ["The search reached its limit. Try a closer relative. No conclusion about the families can be drawn.", "खोज अपनी सीमा तक पहुँच गई। किसी नज़दीकी रिश्तेदार से कोशिश करें। इससे परिवारों के संबंध पर कोई निष्कर्ष नहीं निकलता।"],
   pathFound: ["Recorded connection", "दर्ज संबंध का रास्ता"],
-  pathBounds: ["Search is limited to 8 steps, 200 people and 1,000 links.", "खोज अधिकतम 8 चरण, 200 व्यक्ति और 1,000 संबंध तक सीमित है।"],
+  pathBounds: ["Search is limited to 8 steps, 200 people and 1,000 links.", "खोज अधिकतम ८ चरण, २०० व्यक्ति और १,००० संबंध तक सीमित है।"],
   social: ["Social introduction", "सामाजिक परिचय"],
   family: ["Family link", "पारिवारिक संबंध"],
   next: ["Next people", "अगले व्यक्ति"],
@@ -110,6 +111,7 @@ export function familyTr(lang: Language, key: string) {
 
 /** The stored direction always means `to` is the stated relative of `from`. */
 export function familyDirection(lang: Language, from: string, to: string, relation: string, detail = "") {
+  from = displayText(from, lang); to = displayText(to, lang);
   const label = relation === "extended" ? detail : familyTr(lang, relation);
   if (lang === "hi") {
     if (relation === "mother") return `${from} की माता: ${to}`;

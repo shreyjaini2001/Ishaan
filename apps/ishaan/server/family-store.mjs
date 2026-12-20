@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { displaySearchAliases } from "../src/display.mjs";
 import { fail, object, oneOf } from "./validation.mjs";
 import { familyId, familyPagination, peopleQuery, personInput, relationshipInput, pathQuery, PARENT_RELATIONS } from "./family-validation.mjs";
 
@@ -153,8 +154,8 @@ export class FamilyStore {
     return this.read(token, (actorId) => {
       if (candidateId) this.workspace(actorId, candidateId);
       // instr avoids LIKE wildcard semantics. SQLite case folding covers ASCII; Hindi is literal.
-      const where = "WHERE ($candidate='' OR origin_candidate_id=$candidate) AND ($q='' OR instr(lower(display_name),lower($q))>0 OR instr(lower(display_city),lower($q))>0 OR instr(lower(coalesce(candidate_id,'')),lower($q))>0)";
-      const params = { $candidate: candidateId, $q: q };
+      const where = "WHERE ($candidate='' OR origin_candidate_id=$candidate) AND ($q='' OR instr(lower(display_name),lower($q))>0 OR instr(lower(display_city),lower($q))>0 OR instr(lower(coalesce(candidate_id,'')),lower($q))>0 OR display_name IN (SELECT value FROM json_each($aliases)) OR display_city IN (SELECT value FROM json_each($aliases)))";
+      const params = { $candidate: candidateId, $q: q, $aliases: JSON.stringify(displaySearchAliases(q)) };
       const total = this.row(`SELECT count(*) AS n FROM visible_people ${where}`, actorId, params).n;
       const rows = this.all(`SELECT * FROM visible_people ${where} ORDER BY display_name COLLATE NOCASE,id LIMIT $limit OFFSET $offset`, actorId, { ...params, $limit: limit, $offset: offset });
       const items = rows.map((row) => {

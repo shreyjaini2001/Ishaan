@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { createInitialState, can, owner, relationFor, recipients, audience, sendPing, respond, searchProfiles, pairKey } from "../src/domain.mjs";
 import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profileInput, searchInput, pagination, MANAGER_RELATIONS, LEVELS } from "./validation.mjs";
 import { FamilyStore, migrateFamily, ensureCandidatePerson } from "./family-store.mjs";
+import { NotificationStore, migrateNotifications } from "./notifications.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -12,7 +13,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -27,6 +28,7 @@ export class IshaanStore {
     this.migrate();
     if (seed) this.seed();
     this.family = new FamilyStore(this);
+    this.notifications = new NotificationStore(this);
   }
 
   migrate() {
@@ -83,6 +85,7 @@ export class IshaanStore {
         PRAGMA user_version = 3;
       `);
       if (version < 4) migrateFamily(this);
+      if (version < 5) migrateNotifications(this);
     });
   }
 
@@ -519,6 +522,12 @@ export class IshaanStore {
     const rows = this.db.prepare("SELECT p.data,r.data AS response FROM pings p JOIN ping_audience a ON a.ping_id=p.id LEFT JOIN ping_responses r ON r.ping_id=p.id WHERE a.account_id=? ORDER BY p.created_at DESC,p.id LIMIT ? OFFSET ?").all(actorId, limit, offset);
     return { items: rows.map((row) => ({ ...this.pingProjection(parse(row.data)), response: row.response ? parse(row.response) : null })), limit, offset };
   }
+  getPing(actorId, id) {
+    this.account(actorId);
+    const row = this.db.prepare("SELECT p.data,r.data AS response FROM pings p JOIN ping_audience a ON a.ping_id=p.id LEFT JOIN ping_responses r ON r.ping_id=p.id WHERE a.account_id=? AND p.id=?").get(actorId, id);
+    if (!row) fail(404, "not_found");
+    return { ping: { ...this.pingProjection(parse(row.data)), response: row.response ? parse(row.response) : null } };
+  }
   respond(actorId, id, input) {
     object(input, ["response"]);
     oneOf(input.response, ["interested", "later", "declined"], "response");
@@ -529,7 +538,12 @@ export class IshaanStore {
       let result;
       try { result = respond(state, id, input.response); }
       catch { fail(403, "permission"); }
-      const response = { ...result.responses[0], createdAt: new Date(this.now()).toISOString() };
+      const previous = this.db.prepare("SELECT data FROM ping_responses WHERE ping_id=?").get(id);
+      const oldResponse = previous ? parse(previous.data) : null;
+      // Repeating the same response is a retry, not a new unread event. A changed
+      // response has its own stable revision even if it changes within one millisecond.
+      if (oldResponse?.actorId === actorId && oldResponse.response === input.response) return { response: oldResponse };
+      const response = { ...result.responses[0], createdAt: new Date(this.now()).toISOString(), notificationVersion: (oldResponse?.notificationVersion ?? 0) + 1 };
       this.db.prepare("INSERT INTO ping_responses VALUES (?,?) ON CONFLICT(ping_id) DO UPDATE SET data=excluded.data").run(id, JSON.stringify(response));
       if (input.response === "declined") this.db.prepare("INSERT OR IGNORE INTO pair_blocks VALUES (?)").run(pairKey(ping.fromCandidateId, ping.toCandidateId));
       return { response };

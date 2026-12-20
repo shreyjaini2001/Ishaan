@@ -34,6 +34,8 @@ These synthetic sign-in numbers are distinct from published fictional profile co
 
 ## Authentication boundary
 
+The latest service uses schema 5, adding per-account notification read receipts to the schema-4 family network. `GET /api/notifications` returns only existing interest-audience activity and reply updates, with private counts and pagination. `POST /api/notifications/:id/read {}` marks one authorized event read. `GET /api/pings/:id` opens a specific authorized historical interest. Read markers persist; no external notification delivery is configured. See the [notification contract](../../../project-docs/hindi-inbox-notifications.md).
+
 1. `POST /api/dev/otp/request` with `{ "phone": "+19995550101" }` returns `{ challengeId, devCode, expiresAt, verificationMode, delivery }`. The code is shown only because this is an explicitly enabled local adapter; no SMS is sent.
 2. `POST /api/dev/otp/verify` with `{ "challengeId": "...", "code": "...", "name": "Fictional member" }` returns `{ token, expiresAt, account }`. Existing account names are not changed by login.
 3. Send `Authorization: Bearer <token>` for all other API calls. Keep the token in memory in the client. There is no actor selector or send-as-candidate parameter.

@@ -113,6 +113,7 @@ export function Icon({
     filter: "M3 5h18M6 12h12M9 19h6",
     file: "M5 2h9l5 5v15H5V2Zm9 0v6h5M8 12h8M8 16h8",
     switch: "M4 7h16l-4-4M20 17H4l4 4",
+    bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
   };
   return (
     <Svg
@@ -131,7 +132,7 @@ export function Icon({
     </Svg>
   );
 }
-export function Brand({ small = false }: { small?: boolean }) {
+export function Brand({ small = false, lang = "en" }: { small?: boolean; lang?: string }) {
   return (
     <View style={ui.row}>
       <Svg width={small ? 32 : 40} height={small ? 32 : 40} viewBox="0 0 40 40">
@@ -146,11 +147,12 @@ export function Brand({ small = false }: { small?: boolean }) {
       <Txt
         style={{
           fontSize: small ? 27 : 32,
+          lineHeight: small ? 38 : 44,
           fontWeight: "600",
-          letterSpacing: -1.2,
+          letterSpacing: lang === "hi" ? 0 : -1.2,
         }}
       >
-        ishaan<Txt style={{ color: C.accent, fontSize: 32 }}>.</Txt>
+        {lang === "hi" ? "ईशान" : "ishaan"}<Txt style={{ color: C.accent, fontSize: small ? 27 : 32, lineHeight: small ? 38 : 44 }}>.</Txt>
       </Txt>
     </View>
   );

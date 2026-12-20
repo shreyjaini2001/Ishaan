@@ -3,6 +3,7 @@ import { View, useWindowDimensions } from "react-native";
 import type { Language } from "./i18n";
 import { familyDirection, familyTr } from "./family-i18n";
 import { Button, C, Check, Field, Pill, Select, Sheet, Txt, ui } from "./ui";
+import { displayText, formatNumber } from "./display.mjs";
 
 type Person = {
   id: string; candidateId: string | null; originCandidateId: string;
@@ -31,6 +32,7 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
   session: any; scope: number; accountId: string; workspace: any; initialCandidateId?: string; lang: Language;
 }) {
   const t = (key: string) => familyTr(lang, key);
+  const d = (value: any) => displayText(value, lang);
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const candidateId = workspace?.profile.id ?? "";
@@ -170,8 +172,8 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
 
   function PersonInfo({ person, compact = false }: { person: Person; compact?: boolean }) {
     return <View style={{ gap: 5 }}>
-      <Txt style={compact ? ui.h3 : ui.h2}>{person.name}</Txt>
-      <Txt style={ui.small}>{person.city || t("cityUnknown")} · {t(person.lifeStatus)}</Txt>
+      <Txt style={compact ? ui.h3 : ui.h2}>{d(person.name)}</Txt>
+      <Txt style={ui.small}>{d(person.city) || t("cityUnknown")} · {t(person.lifeStatus)}</Txt>
       <Txt style={ui.small}>{person.candidateId || t("unregistered")}</Txt>
       {!person.candidateId && <Txt style={ui.small}>{t("recordedFor")} · {person.originCandidateId}</Txt>}
     </View>;
@@ -203,7 +205,7 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
     <View style={{ flexDirection: wide ? "row" : "column", gap: 20, alignItems: "flex-start" }}>
       <View style={[ui.card, { width: wide ? 340 : "100%", padding: 18, gap: 16 }]}>
         <Txt accessibilityRole="header" style={ui.h3}>{t("workspace")}</Txt>
-        <Txt style={ui.label}>{workspace?.profile.name} · {candidateId}</Txt>
+        <Txt style={ui.label}>{d(workspace?.profile.name)} · {candidateId}</Txt>
         <Field label={t("search")} value={query} maxLength={100} onChangeText={(value: string) => { setQuery(value); clearPath(); }} />
         <View style={ui.wrap}>
           <Button disabled={busy || !query.trim()} onPress={() => run(valid => readPeople(valid, { q: query.trim() }))}>{t("searchButton")}</Button>
@@ -284,7 +286,7 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
             {path.status !== "found" ? <Txt style={ui.body}>{t(path.status === "limit" ? "pathLimit" : "noPath")}</Txt> : <>
               {path.people.map((person, index) => <View key={person.id} style={{ gap: 12 }}>
                 <View style={[ui.row, { padding: 14, backgroundColor: C.soft, borderRadius: 12, alignItems: "flex-start" }]}>
-                  <Txt style={{ color: C.accent, fontWeight: "700" }}>{index + 1}</Txt>
+                  <Txt style={{ color: C.accent, fontWeight: "700" }}>{formatNumber(index + 1, lang)}</Txt>
                   <View style={{ flex: 1 }}><PersonInfo person={person} compact /></View>
                 </View>
                 {path.steps[index] && <View style={{ borderLeftWidth: 3, borderColor: C.accent, marginLeft: 20, paddingLeft: 18, paddingVertical: 10, gap: 8 }}>
@@ -303,10 +305,10 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
               <Txt style={ui.h3}>{describe(r)}</Txt>
               <View style={ui.wrap}><Status status={r.status} />{r.relation === "friend" && <Pill>{t("social")}</Pill>}</View>
               {parentRelations.includes(r.relation) && <Txt style={ui.small}>{t("parentKind")}: {t(r.parentKind || "unknown")}</Txt>}
-              <Txt style={ui.small}>{t("contributor")}: {r.contributor.name}</Txt>
-              {!!r.confirmations.length && <Txt style={ui.small}>{t("confirmedBy")}: {[r.from, r.to].filter(p => r.confirmations.includes(p.id)).map(p => p.name).join(", ")}</Txt>}
+              <Txt style={ui.small}>{t("contributor")}: {d(r.contributor.name)}</Txt>
+              {!!r.confirmations.length && <Txt style={ui.small}>{t("confirmedBy")}: {[r.from, r.to].filter(p => r.confirmations.includes(p.id)).map(p => d(p.name)).join(", ")}</Txt>}
               <View style={ui.wrap}>
-                {[r.from, r.to].filter(p => p.id !== focus.person.id).map(p => <Button key={p.id} variant="outline" disabled={busy} onPress={() => chooseFocus(p)}>{t("view")} · {p.name}</Button>)}
+                {[r.from, r.to].filter(p => p.id !== focus.person.id).map(p => <Button key={p.id} variant="outline" disabled={busy} onPress={() => chooseFocus(p)}>{t("view")} · {d(p.name)}</Button>)}
                 {(["confirm", "dispute", "withdraw"] as const).filter(action => r.permissions[action]).map(action => <Button key={action} variant={action === "confirm" ? "soft" : "outline"} disabled={busy} onPress={() => askDecision({ action, relationship: r })}>{t(action)}</Button>)}
               </View>
             </View>)}
@@ -333,7 +335,7 @@ export function ConnectedFamily({ session, scope, accountId, workspace, initialC
     </Sheet>
     <Sheet visible={!!decision} title={t(decision?.action ?? "confirm")} narrow onClose={() => { if (!busy) setDecision(null); }}>
       {decision && <>
-        <Txt style={ui.h3}>{decision.action === "withdrawPerson" ? decision.person.name : describe(decision.relationship)}</Txt>
+        <Txt style={ui.h3}>{decision.action === "withdrawPerson" ? d(decision.person.name) : describe(decision.relationship)}</Txt>
         <Txt style={ui.body}>{t(`${decision.action}Help`)}</Txt>
         {decision.action === "confirm" && <Txt style={ui.small}>{t("confirmationHelp")}</Txt>}
         <Check label={t("decisionConsent")} value={decisionConsent} onChange={setDecisionConsent} />

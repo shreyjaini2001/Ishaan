@@ -75,6 +75,7 @@ const emptyState = () => ({
   saved: [],
   pings: [],
   hasMorePings: false,
+  pingOffset: 0,
   detail: null,
   interest: null,
   mediaScope: 0,
@@ -132,6 +133,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       saved: [],
       pings: [],
       hasMorePings: false,
+      pingOffset: 0,
       detail: null,
       interest: null,
       mediaScope: state.mediaScope + 1,
@@ -185,6 +187,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
         saved: saved.items,
         pings: pings.items,
         hasMorePings: pings.items.length === 20,
+        pingOffset: pings.items.length,
       });
       return me;
     } catch (error) {
@@ -412,6 +415,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     // Family results live only in the focused screen. Reuse the same authority
     // boundary as private media so a late result cannot cross login/revocation.
     listFamilyPeople: (query = {}) => mediaRequest(() => client.listFamilyPeople(query)),
+    listNotifications: (query = {}) => mediaRequest(() => client.listNotifications(query)),
+    markNotificationRead: (id) => mediaRequest(() => client.markNotificationRead(id)),
     getFamilyPerson: (id, query = {}) => mediaRequest(() => client.getFamilyPerson(id, query)),
     createFamilyPerson: (input) => createFamilyRecord("createFamilyPerson", input),
     updateFamilyPerson: (id, input) => mediaRequest(() => client.updateFamilyPerson(id, input)),
@@ -468,10 +473,18 @@ export function createConnectedSession({ client, requestId = makeKey }) {
           await scopedRead(generation, () => client.listSaved(), (list) => emit({ saved: list.items }));
         return result;
       }),
+    loadPing: (id) => run((generation) => scopedRead(
+      generation,
+      () => client.getPing(id),
+      (result) => {
+        if (!result?.ping || result.ping.id !== id) throw failure("invalid_response");
+        emit({ pings: [result.ping, ...state.pings.filter((ping) => ping.id !== id)] });
+      },
+    )),
     loadPings: (append = false) =>
       run((generation) => scopedRead(
         generation,
-        () => client.listPings({ limit: 20, offset: append ? state.pings.length : 0 }),
+        () => client.listPings({ limit: 20, offset: append ? state.pingOffset : 0 }),
         (result) => emit({
             pings: append
               ? [
@@ -484,6 +497,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
                 ]
               : result.items,
             hasMorePings: result.items.length === 20,
+            pingOffset: (append ? state.pingOffset : 0) + result.items.length,
           }),
       )),
     sendInterest: ({ recipientId, templateId }) =>

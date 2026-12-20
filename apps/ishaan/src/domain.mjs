@@ -4,6 +4,7 @@ import {
   normalizeAdditionalProfileFields,
   validateAdditionalProfileFields,
 } from "./profile-fields.mjs";
+import { displayText } from "./display.mjs";
 export const SCHEMA_VERSION = 2;
 export const preferredContact = (profile) =>
   profile?.contacts?.find((c) => c.preferred) ?? profile?.contacts?.[0] ?? null;
@@ -1003,7 +1004,7 @@ export function addRelationship(state, { from, to, newName, relation }) {
   };
 }
 export function parseQuery(query) {
-  const q = normalize(query),
+  const q = normalize(asciiDigits(query)),
     filters = {},
     recognized = [];
   for (const city of cities)
@@ -1048,7 +1049,7 @@ export function parseQuery(query) {
     recognized.push("business");
   }
   for (const f of families)
-    if (q.includes(normalize(f))) {
+    if (q.includes(normalize(f)) || q.includes(normalize(displayText(f, "hi")))) {
       filters.family = f;
       recognized.push(f);
     }
@@ -1068,7 +1069,7 @@ export function parseQuery(query) {
       " ",
     );
   let rest = remainder;
-  for (const value of [...cities, ...families, ...Object.keys(hindiCities)])
+  for (const value of [...cities, ...families, ...families.map((f) => displayText(f, "hi")), ...Object.keys(hindiCities)])
     rest = rest.replaceAll(normalize(value), " ");
   rest = rest
     .replace(/[,.!?]/g, " ")
@@ -1083,6 +1084,9 @@ export function parseQuery(query) {
   };
 }
 export function searchProfiles(state, filters = {}, text = "") {
+  filters = { ...filters };
+  for (const key of ["minAge", "maxAge", "minHeight", "maxHeight"])
+    if (filters[key] != null) filters[key] = asciiDigits(filters[key]);
   const q = normalize(asciiDigits(text));
   return state.profiles.filter((p) => {
     const age = ageAt(p.dob);
@@ -1101,7 +1105,7 @@ export function searchProfiles(state, filters = {}, text = "") {
       (!filters.maxHeight ||
         (p.height !== null && p.height <= Number(filters.maxHeight))) &&
       (!filters.education ||
-        normalize(p.education).includes(normalize(filters.education))) &&
+        normalize(`${p.education} ${displayText(p.education, "hi")}`).includes(normalize(filters.education))) &&
       (!q ||
         normalize(
           asciiDigits(
@@ -1116,7 +1120,7 @@ export function searchProfiles(state, filters = {}, text = "") {
               p.mother,
               p.job,
               p.education,
-            ].join(" "),
+            ].map((value) => `${value ?? ""} ${displayText(value, "hi")}`).join(" "),
           ),
         ).includes(q))
     );

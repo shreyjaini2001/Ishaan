@@ -221,6 +221,10 @@ export function createApiClient({
       request(
         `/pings?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`,
       ),
+    listNotifications: (query = {}) => request(`/notifications?${queryString(query)}`),
+    getPing: (id) => request(`/pings/${key(id)}`),
+    markNotificationRead: (id) =>
+      request(`/notifications/${key(id)}/read`, { method: "POST", body: {} }),
     respondPing: (id, response) =>
       request(`/pings/${key(id)}/response`, {
         method: "POST",

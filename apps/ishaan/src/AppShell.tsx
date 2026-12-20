@@ -84,7 +84,7 @@ export default function AppShell() {
           paddingVertical: 30,
         }}
       >
-        <Brand />
+        <Brand lang={lang} />
         <Select
           label={hi ? "भाषा" : "Language"}
           value={lang}

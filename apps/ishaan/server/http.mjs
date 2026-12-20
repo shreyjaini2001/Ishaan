@@ -92,6 +92,20 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (Array.isArray(key)) fail(400, "invalid_idempotency_key");
       if (method === "GET" && path === "/api/me") { json(200, store.me(actorId)); return; }
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
+      if (path === "/api/notifications" || path.startsWith("/api/notifications/")) {
+        if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
+        if (method === "GET" && path === "/api/notifications") { json(200, store.notifications.list(token, query)); return; }
+        const notification = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+        if (method === "POST" && notification) {
+          object(query, []);
+          const input = await readJson(request);
+          store.authenticate(token);
+          let eventId;
+          try { eventId = decodeURIComponent(notification[1]); } catch { fail(404, "not_found"); }
+          json(200, store.notifications.markRead(token, eventId, input)); return;
+        }
+        fail(404, "not_found");
+      }
       if (path.startsWith("/api/family/")) {
         store.requireMember(actorId);
         if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
@@ -168,6 +182,8 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (grant && method === "POST") { json(200, store.decideGrant(actorId, grant[1], await readJson(request))); return; }
       if (method === "POST" && path === "/api/pings") { json(201, store.send(actorId, await readJson(request), key)); return; }
       if (method === "GET" && path === "/api/pings") { json(200, store.listPings(actorId, query)); return; }
+      const pingDetail = path.match(/^\/api\/pings\/([^/]+)$/);
+      if (method === "GET" && pingDetail) { object(query, []); json(200, store.getPing(actorId, pingDetail[1])); return; }
       const ping = path.match(/^\/api\/pings\/([^/]+)\/response$/);
       if (ping && method === "POST") { json(200, store.respond(actorId, ping[1], await readJson(request))); return; }
       fail(404, "not_found");

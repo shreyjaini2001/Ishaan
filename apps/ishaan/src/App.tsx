@@ -59,6 +59,12 @@ import {
 } from "./domain.mjs";
 import { ProfileForm } from "./forms";
 import { downloadBiodata } from "./media";
+import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
+import { asciiDigits } from "./profile-fields.mjs";
+import { groupInterestPings, pingDirection } from "./inbox.mjs";
+import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
+import { NotificationCenter } from "./notification-center";
+import { demoNotifications, markDemoNotificationRead } from "./notifications.mjs";
 
 const STORAGE_KEY = "ishaan-preview-v1";
 const routes = [
@@ -112,6 +118,9 @@ export default function App({
     mobile = width < 640;
   const lang: Language = state.language ?? "en",
     t = (key: string) => tr(lang, key);
+  const d = (value: any) => displayText(value, lang);
+  const n = (value: any) => formatNumber(value, lang);
+  const notices = demoNotifications(state);
   const current = actor(state),
     myProfile = state.profiles.find(
       (p: any) => p.id === state.representedCandidateId,
@@ -193,7 +202,7 @@ export default function App({
     );
   const options = (values: string[], any = false) => [
     ...(any ? [{ value: "", label: t("any") }] : []),
-    ...values.map((value) => ({ value, label: t(value) })),
+    ...values.map((value) => ({ value, label: d(t(value)) })),
   ];
   const setFilter = (key: string, value: any) =>
     setFilters((f: any) => ({ ...f, [key]: value }));
@@ -271,7 +280,7 @@ export default function App({
         <Pressable
           onPress={() => setDetail(p.id)}
           accessibilityRole="button"
-          accessibilityLabel={`${t("viewProfile")} ${p.name}`}
+          accessibilityLabel={`${t("viewProfile")} ${d(p.name)}`}
         >
           <Portrait
             variant={p.variant}
@@ -296,33 +305,33 @@ export default function App({
                   letterSpacing: -0.4,
                 }}
               >
-                {p.name}
+                {d(p.name)}
               </Txt>
               <Txt style={ui.small}>
-                {p.id} · {ageAt(p.dob)} {t("years")} ·{" "}
-                {p.height ? `${p.height} cm` : t("unknown")}
+                {p.id} · {n(ageAt(p.dob))} {t("years")} ·{" "}
+                {p.height ? formatHeight(p.height, lang) : t("unknown")}
               </Txt>
             </View>
             <IconButton
               name="bookmark"
-              label={`${t((state.saved[state.activeAccountId] ?? []).includes(p.id) ? "unsave" : "save")} ${p.name}`}
+              label={`${t((state.saved[state.activeAccountId] ?? []).includes(p.id) ? "unsave" : "save")} ${d(p.name)}`}
               active={(state.saved[state.activeAccountId] ?? []).includes(p.id)}
               onPress={() => mutate((s) => saveProfile(s, p.id))}
             />
           </View>
           <View style={[ui.row, { gap: 7 }]}>
             <Icon name="location" size={16} color={C.muted} />
-            <Txt style={{ fontSize: 15 }}>{p.city}</Txt>
+            <Txt style={{ fontSize: 15 }}>{d(p.city)}</Txt>
             <Txt style={{ fontSize: 14, color: C.muted }}>· {t(p.marital)}</Txt>
           </View>
           <Txt style={{ fontSize: 15 }}>
-            {p.job || t(p.work)}{" "}
-            <Txt style={{ fontSize: 15, color: C.muted }}>· {p.education}</Txt>
+            {d(p.job) || t(p.work)}{" "}
+            <Txt style={{ fontSize: 15, color: C.muted }}>· {d(p.education)}</Txt>
           </Txt>
           <View style={{ gap: 2 }}>
             <Txt style={ui.label}>{t("parents")}</Txt>
             <Txt style={{ fontSize: 15 }}>
-              {p.father} & {p.mother}
+              {d(p.father)} & {d(p.mother)}
             </Txt>
           </View>
           <View style={ui.wrap}>
@@ -335,7 +344,7 @@ export default function App({
               }}
             >
               <Txt style={{ fontSize: 13, color: C.ink }}>
-                {p.family} {t("parivaar")}
+                {d(p.family)} {t("parivaar")}
               </Txt>
             </View>
             {p.marital === "divorced" && (
@@ -375,7 +384,7 @@ export default function App({
             onPress={() => notify(t("demoContact"))}
           >
             <Txt style={{ fontSize: 14, fontWeight: "500" }}>
-              {preferredContact(p)?.phone ?? t("unknown")}
+              {formatPhone(preferredContact(p)?.phone, lang) || t("unknown")}
             </Txt>
           </Pressable>
         </View>
@@ -385,7 +394,7 @@ export default function App({
           </Button>
           <IconButton
             name="heart"
-            label={`${t("sendInterest")} ${p.name}`}
+            label={`${t("sendInterest")} ${d(p.name)}`}
             style={{ backgroundColor: C.accentLight, width: 46, height: 46 }}
             onPress={() => openPing(p.id)}
           />
@@ -405,7 +414,7 @@ export default function App({
           gap: 16,
         }}
       >
-        <Brand />
+        <Brand lang={lang} />
         <ActivityIndicator color={C.accent} />
         <Txt>{t("loading")}</Txt>
       </View>
@@ -430,7 +439,7 @@ export default function App({
               gap: 26,
             }}
           >
-            <Brand />
+            <Brand lang={lang} />
             <View style={{ alignItems: "center", marginVertical: 8 }}>
               <View style={[ui.row, { marginBottom: 24 }]}>
                 <Portrait variant={1} width={64} height={80} round />
@@ -539,7 +548,7 @@ export default function App({
               gap: 32,
             }}
           >
-            <Brand />
+            <Brand lang={lang} />
             <View style={{ gap: 7 }}>
               {routes.map(([key, icon]) => (
                 <Pressable
@@ -612,7 +621,7 @@ export default function App({
               />
               <View style={{ flex: 1 }}>
                 <Txt style={{ fontSize: 14, fontWeight: "600" }}>
-                  {current?.name}
+                  {d(current?.name)}
                 </Txt>
                 <Txt style={{ fontSize: 12, lineHeight: 18, color: C.muted }}>
                   {myProfile
@@ -634,6 +643,7 @@ export default function App({
                 {
                   paddingHorizontal: 18,
                   paddingVertical: 12,
+                  flexWrap: "wrap",
                   justifyContent: "space-between",
                   backgroundColor: C.white,
                   borderBottomWidth: 1,
@@ -641,8 +651,16 @@ export default function App({
                 },
               ]}
             >
-              <Brand small />
-              <View style={ui.row}>
+              <Brand small lang={lang} />
+              <View style={[ui.row, { flexWrap: "wrap" }]}>
+                <NotificationCenter
+                  compact
+                  key={state.activeAccountId}
+                  lang={lang}
+                  {...notices}
+                  onRead={(id: string) => mutate((s) => markDemoNotificationRead(s, id))}
+                  onOpen={() => { setInterestTab("all"); setRoute("interests"); }}
+                />
                 <Button
                   variant="outline"
                   style={{ paddingHorizontal: 12, minHeight: 38 }}
@@ -710,6 +728,13 @@ export default function App({
                     {t("community")}
                   </Txt>
                   <View style={ui.row}>
+                    <NotificationCenter
+                  key={state.activeAccountId}
+                  lang={lang}
+                  {...notices}
+                  onRead={(id: string) => mutate((s) => markDemoNotificationRead(s, id))}
+                  onOpen={() => { setInterestTab("all"); setRoute("interests"); }}
+                />
                     <Button
                       variant="outline"
                       icon="globe"
@@ -784,7 +809,7 @@ export default function App({
                             active
                             onPress={() => setFilter(key, "")}
                           >
-                            {t(key)}: {t(String(value))} ×
+                            {t(key)}: {n(d(t(String(value))))} ×
                           </Pill>
                         ))}
                       {Object.values(filters).some(Boolean) && (
@@ -816,11 +841,11 @@ export default function App({
                       >
                         <Txt style={{ fontSize: 15, color: C.muted }}>
                           <Txt style={{ fontWeight: "700", fontSize: 16 }}>
-                            {displayProfiles.length}
+                            {n(displayProfiles.length)}
                           </Txt>{" "}
                           {t("results")}
                         </Txt>
-                        <Txt style={ui.small}>Porwad Samaj</Txt>
+                        <Txt style={ui.small}>{d("Porwad Samaj")}</Txt>
                       </View>
                       {displayProfiles.length ? (
                         displayProfiles.map(renderProfileCard)
@@ -967,7 +992,8 @@ export default function App({
               )}
               {route === "interests" && (
                 <>
-                  {title("interests", "sharedLimit")}
+                  {title("interests")}
+                  <View style={{ marginBottom: 22 }}><InterestPrivacyHelp lang={lang} /></View>
                   <View style={[ui.wrap, { marginBottom: 24 }]}>
                     {["all", "private", "familyActivity"].map((tab) => (
                       <Pill
@@ -981,15 +1007,18 @@ export default function App({
                   </View>
                   <View style={{ gap: 18 }}>
                     {pings.length ? (
-                      pings
-                        .slice()
-                        .reverse()
-                        .map((ping: any) => {
+                      groupInterestPings(pings, state.representedCandidateId,
+                        Object.fromEntries(state.profiles.map((p: any) => [p.id, p.name])))
+                        .map((group: any) => (
+                        <View key={group.key} style={[ui.card, { gap: 18 }]}>
+                          <InterestGroupHeader group={group} lang={lang} />
+                          {group.pings.map((ping: any) => {
                           const response = state.responses.find(
                             (r: any) => r.pingId === ping.id,
                           );
                           return (
-                            <View key={ping.id} style={[ui.card, { gap: 13 }]}>
+                            <View key={ping.id} style={{ gap: 13, paddingVertical: 12 }}>
+                              <InterestDirection direction={pingDirection(ping, group.representedCandidateId)} lang={lang} />
                               <View
                                 style={[
                                   ui.row,
@@ -1011,6 +1040,7 @@ export default function App({
                                             p.id === ping.fromCandidateId,
                                         )?.name ??
                                         "",
+                                      ping.relationDetails,
                                     )}
                                   </Txt>
                                   <Txt style={ui.label}>
@@ -1021,6 +1051,7 @@ export default function App({
                                           ping.recipientName,
                                           ping.recipientRelation,
                                           ping.toCandidateName,
+                                          ping.recipientRelationDetails,
                                         )
                                       : senderLabel(
                                           ping.recipientId,
@@ -1046,7 +1077,7 @@ export default function App({
                                 </Txt>
                                 {ping.contact && (
                                   <Txt style={[ui.label, { marginTop: 8 }]}>
-                                    {ping.contact.name} · {ping.contact.phone}
+                                    {d(ping.contact.name)} · {formatPhone(ping.contact.phone, lang)}
                                   </Txt>
                                 )}
                               </View>
@@ -1055,14 +1086,22 @@ export default function App({
                                 {ping.audience
                                   .map(
                                     (id: string) =>
-                                      state.accounts.find(
+                                      d(state.accounts.find(
                                         (a: any) => a.id === id,
-                                      )?.name,
+                                      )?.name),
                                   )
                                   .join(", ")}
                               </Txt>
                               {response ? (
-                                <Pill active>{t(response.response)}</Pill>
+                                <View style={{ gap: 5 }}>
+                                  <Txt style={ui.small}>
+                                    {response.actorId === ping.recipientId
+                                      ? relationshipLabel(lang, ping.recipientName, ping.recipientRelation,
+                                          ping.toCandidateName, ping.recipientRelationDetails)
+                                      : relationshipLabel(lang, ping.toCandidateName, "self", ping.toCandidateName)}
+                                  </Txt>
+                                  <Pill active>{t(response.response)}</Pill>
+                                </View>
                               ) : (
                                 (ping.recipientId === state.activeAccountId ||
                                   owner(state, ping.toCandidateId)?.id ===
@@ -1089,7 +1128,9 @@ export default function App({
                               )}
                             </View>
                           );
-                        })
+                        })}
+                        </View>
+                      ))
                     ) : (
                       <Empty
                         icon="heart"
@@ -1115,7 +1156,7 @@ export default function App({
                         value={state.representedCandidateId}
                         options={managed.map((p: any) => ({
                           value: p.id,
-                          label: p.name,
+                          label: d(p.name),
                         }))}
                         onChange={(id: string) =>
                           setState((s: any) => ({
@@ -1132,7 +1173,7 @@ export default function App({
                           .filter(
                             (p: any) => p.id !== state.representedCandidateId,
                           )
-                          .map((p: any) => ({ value: p.id, label: p.name }))}
+                          .map((p: any) => ({ value: p.id, label: d(p.name) }))}
                         onChange={setConnectionTarget}
                       />
                     </View>
@@ -1203,7 +1244,7 @@ export default function App({
                                         : C.ink
                                     }
                                   >
-                                    {node?.name[0]}
+                                    {d(node?.name).slice(0, 1)}
                                   </SvgText>
                                   <SvgText
                                     x={x}
@@ -1212,7 +1253,7 @@ export default function App({
                                     fontSize={13}
                                     fill={C.ink}
                                   >
-                                    {node?.name.split(" ")[0]}
+                                    {d(node?.name).split(" ")[0]}
                                   </SvgText>
                                   {i < path.length && (
                                     <SvgText
@@ -1252,21 +1293,17 @@ export default function App({
                                   alignItems: "center",
                                 }}
                               >
-                                <Txt style={{ fontSize: 13 }}>{i + 1}</Txt>
+                                <Txt style={{ fontSize: 13 }}>{n(i + 1)}</Txt>
                               </View>
                               <View style={{ flex: 1 }}>
                                 <Txt>
-                                  {
-                                    state.nodes.find(
+                                  {d(state.nodes.find(
                                       (n: any) => n.id === step.from,
-                                    )?.name
-                                  }{" "}
+                                    )?.name)}{" "}
                                   · {t(step.label)} ·{" "}
-                                  {
-                                    state.nodes.find(
+                                  {d(state.nodes.find(
                                       (n: any) => n.id === step.to,
-                                    )?.name
-                                  }
+                                    )?.name)}
                                 </Txt>
                                 <Txt style={ui.small}>
                                   {t(
@@ -1319,7 +1356,7 @@ export default function App({
                           />
                           <View>
                             <Txt style={{ fontSize: 15, fontWeight: "500" }}>
-                              {node.name}
+                              {d(node.name)}
                             </Txt>
                             {node.deceased && (
                               <Txt style={ui.small}>{t("deceased")}</Txt>
@@ -1357,9 +1394,9 @@ export default function App({
                             height={124}
                           />
                           <View style={{ flex: 1, minWidth: 180, gap: 7 }}>
-                            <Txt style={ui.h2}>{myProfile.name}</Txt>
+                            <Txt style={ui.h2}>{d(myProfile.name)}</Txt>
                             <Txt style={ui.label}>
-                              {myProfile.id} · {myProfile.city}
+                              {myProfile.id} · {d(myProfile.city)}
                             </Txt>
                             <Txt style={{ fontSize: 14 }}>
                               {senderLabel(state.activeAccountId, myProfile.id)}
@@ -1453,11 +1490,9 @@ export default function App({
                               >
                                 <View>
                                   <Txt style={ui.h3}>
-                                    {
-                                      state.accounts.find(
+                                    {d(state.accounts.find(
                                         (a: any) => a.id === g.accountId,
-                                      )?.name
-                                    }
+                                      )?.name)}
                                   </Txt>
                                   <Txt style={ui.label}>
                                     {t(g.relation)} · {t(g.level)} ·{" "}
@@ -1710,16 +1745,16 @@ export default function App({
           <Field
             style={{ flex: 1 }}
             label={t("minAge")}
-            value={String(filters.minAge ?? "")}
+            value={n(filters.minAge ?? "")}
             keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("minAge", v)}
+            onChangeText={(v: string) => setFilter("minAge", asciiDigits(v))}
           />
           <Field
             style={{ flex: 1 }}
             label={t("maxAge")}
-            value={String(filters.maxAge ?? "")}
+            value={n(filters.maxAge ?? "")}
             keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("maxAge", v)}
+            onChangeText={(v: string) => setFilter("maxAge", asciiDigits(v))}
           />
         </View>
         <Select
@@ -1727,7 +1762,7 @@ export default function App({
           value={filters.city ?? ""}
           options={[
             { value: "", label: t("any") },
-            ...cities.map((value) => ({ value, label: value })),
+            ...cities.map((value) => ({ value, label: d(value) })),
           ]}
           onChange={(v: string) => setFilter("city", v)}
         />
@@ -1735,16 +1770,16 @@ export default function App({
           <Field
             style={{ flex: 1 }}
             label={t("minHeight")}
-            value={String(filters.minHeight ?? "")}
+            value={n(filters.minHeight ?? "")}
             keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("minHeight", v)}
+            onChangeText={(v: string) => setFilter("minHeight", asciiDigits(v))}
           />
           <Field
             style={{ flex: 1 }}
             label={t("maxHeight")}
-            value={String(filters.maxHeight ?? "")}
+            value={n(filters.maxHeight ?? "")}
             keyboardType="numeric"
-            onChangeText={(v: string) => setFilter("maxHeight", v)}
+            onChangeText={(v: string) => setFilter("maxHeight", asciiDigits(v))}
           />
         </View>
         <Field
@@ -1757,7 +1792,7 @@ export default function App({
           value={filters.family ?? ""}
           options={[
             { value: "", label: t("any") },
-            ...families.map((value) => ({ value, label: value })),
+            ...families.map((value) => ({ value, label: d(value) })),
           ]}
           onChange={(v: string) => setFilter("family", v)}
         />
@@ -1782,7 +1817,7 @@ export default function App({
       </Sheet>
       <Sheet
         visible={!!selected}
-        title={selected?.name ?? ""}
+        title={d(selected?.name ?? "")}
         onClose={() => setDetail(null)}
       >
         {selected && (
@@ -1805,20 +1840,20 @@ export default function App({
                 >
                   {t("sampleLabel")}
                 </Txt>
-                <Txt style={ui.h2}>{selected.name}</Txt>
+                <Txt style={ui.h2}>{d(selected.name)}</Txt>
                 <Txt style={ui.body}>
-                  {selected.id} · {ageAt(selected.dob)} {t("years")}
+                  {selected.id} · {n(ageAt(selected.dob))} {t("years")}
                 </Txt>
                 <Txt>
-                  {selected.city} · {selected.height ?? t("unknown")} cm
+                  {d(selected.city)} · {selected.height ? formatHeight(selected.height, lang) : t("unknown")}
                 </Txt>
-                <Txt>{selected.education}</Txt>
+                <Txt>{d(selected.education)}</Txt>
                 <Txt>
-                  {selected.job} · {selected.company}
+                  {d(selected.job)} · {d(selected.company)}
                 </Txt>
                 {!!selected.workCity && (
                   <Txt>
-                    {t("workCity")}: {selected.workCity}
+                    {t("workCity")}: {d(selected.workCity)}
                   </Txt>
                 )}
                 <Pill>{t(selected.marital)}</Pill>
@@ -1862,7 +1897,7 @@ export default function App({
               <View style={{ gap: 5 }}>
                 <Txt style={ui.label}>{t("eventId")}</Txt>
                 <Txt>
-                  {selected.eventId.eventName} · {selected.eventId.year} ·{" "}
+                  {selected.eventId.eventName} · {n(selected.eventId.year)} ·{" "}
                   {selected.eventId.code}
                 </Txt>
               </View>
@@ -1870,11 +1905,11 @@ export default function App({
             <View style={ui.wrap}>
               <View style={{ minWidth: 200, flex: 1 }}>
                 <Txt style={ui.label}>{t("father")}</Txt>
-                <Txt>{selected.father}</Txt>
+                <Txt>{d(selected.father)}</Txt>
               </View>
               <View style={{ minWidth: 200, flex: 1 }}>
                 <Txt style={ui.label}>{t("mother")}</Txt>
-                <Txt>{selected.mother}</Txt>
+                <Txt>{d(selected.mother)}</Txt>
               </View>
             </View>
             <View style={ui.wrap}>
@@ -1892,7 +1927,7 @@ export default function App({
                 >
                   <Txt style={ui.small}>{t(key)}</Txt>
                   <Txt>
-                    {value === "Unknown" ? t("unknown") : String(value)}
+                    {value === "Unknown" ? t("unknown") : d(String(value))}
                   </Txt>
                 </View>
               ))}
@@ -1923,7 +1958,7 @@ export default function App({
                         >
                           <Txt style={ui.label}>{t(key)}</Txt>
                           <Txt>
-                            {value === null ? t("unanswered") : String(value)}
+                            {value === null ? t("unanswered") : n(value)}
                           </Txt>
                         </View>
                       ),
@@ -1952,7 +1987,7 @@ export default function App({
                       {t("childrenCount")}:{" "}
                       {selected.children.count === null
                         ? t("unknown")
-                        : selected.children.count}
+                        : n(selected.children.count)}
                     </Txt>
                     {!!selected.children.details && (
                       <Txt>{selected.children.details}</Txt>
@@ -1980,7 +2015,7 @@ export default function App({
                       contact.relationDetails,
                     )}
                   </Txt>
-                  <Txt style={ui.label}>{contact.phone}</Txt>
+                  <Txt style={ui.label}>{formatPhone(contact.phone, lang)}</Txt>
                   <View style={[ui.wrap, { marginTop: 5 }]}>
                     {contact.preferred && <Pill active>{t("preferred")}</Pill>}
                     {contact.whatsapp && <Pill>{t("whatsappAvailable")}</Pill>}
@@ -2070,8 +2105,8 @@ export default function App({
                 </Txt>
                 {template === "contact" && (
                   <Txt style={[ui.small, { marginTop: 8 }]}>
-                    {preferredContact(myProfile)?.name} ·{" "}
-                    {preferredContact(myProfile)?.phone}
+                    {d(preferredContact(myProfile)?.name)} ·{" "}
+                    {formatPhone(preferredContact(myProfile)?.phone, lang)}
                   </Txt>
                 )}
               </Pressable>
@@ -2086,15 +2121,15 @@ export default function App({
                   owner(state, target.id)?.id,
                 ]),
               ]
-                .map((id) => state.accounts.find((a: any) => a.id === id)?.name)
+                .map((id) => d(state.accounts.find((a: any) => a.id === id)?.name))
                 .filter(Boolean)
                 .join(", ")}
             </Txt>
             <Txt style={{ fontSize: 14, color: C.accent }}>
-              {Math.max(
+              {n(Math.max(
                 0,
                 3 - quotaUsed(state, state.representedCandidateId, target.id),
-              )}{" "}
+              ))}{" "}
               {t("remaining")}
             </Txt>
             <Button
@@ -2151,7 +2186,7 @@ export default function App({
             ]}
           >
             <View style={{ flex: 1 }}>
-              <Txt style={{ fontWeight: "600" }}>{account.name}</Txt>
+              <Txt style={{ fontWeight: "600" }}>{d(account.name)}</Txt>
               <Txt style={ui.small}>
                 {account.kind === "admin"
                   ? t("admin")
@@ -2345,7 +2380,7 @@ export default function App({
                   active={relativeId === n.id}
                   onPress={() => setRelativeId(n.id)}
                 >
-                  {n.name}
+                  {d(n.name)}
                   {n.deceased ? ` · ${t("deceased")}` : ""}
                 </Pill>
               ))}

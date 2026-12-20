@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View, Pressable, useWindowDimensions } from "react-native";
 import { C, ui, Txt, Field, Select, Button, Pill, Portrait, Check } from "./ui";
 import { tr, relationshipLabel } from "./i18n";
+import { displayText, formatNumber, formatPhone } from "./display.mjs";
 import { connectedTr } from "./connected-i18n";
 import { BiodataReview } from "./connected-media";
 import { families, cities, validateDraft } from "./domain.mjs";
@@ -157,7 +158,7 @@ export function ProfileForm({
       onSave({ ...draft, ...normalizeAdditionalProfileFields(draft) });
   };
   const setImperialValue = (key: string, value: string) => {
-    const next = { ...imperial, [key]: value };
+    const next = { ...imperial, [key]: asciiDigits(value) };
     setImperial(next);
     const cm = feetInchesToCm(next.feet, next.inches);
     set("height", cm === null ? "" : Number.isNaN(cm) ? "invalid" : String(cm));
@@ -210,7 +211,7 @@ export function ProfileForm({
       <View style={ui.wrap}>
         {["basics", "workFamily", "verification", "review"].map((key, i) => (
           <Pill key={key} active={step === i} onPress={() => setStep(i)}>
-            {i + 1}. {t(key)}
+            {formatNumber(i + 1, lang)}. {t(key)}
           </Pill>
         ))}
       </View>
@@ -263,7 +264,7 @@ export function ProfileForm({
               {!connectedPortrait && (
                 <Txt style={ui.small}>
                   {draft.photos.length
-                    ? `${draft.photos.length} / 5 ${t("gallery")}`
+                    ? `${formatNumber(draft.photos.length, lang)} / ${formatNumber(5, lang)} ${t("gallery")}`
                     : serviceMode
                       ? t("servicePhoto")
                       : draft.primaryDemo
@@ -277,7 +278,7 @@ export function ProfileForm({
                     <Pressable
                       key={i}
                       accessibilityRole="button"
-                      accessibilityLabel={`${t("choosePrimaryPhoto")} ${i + 1}`}
+                      accessibilityLabel={`${t("choosePrimaryPhoto")} ${formatNumber(i + 1, lang)}`}
                       accessibilityState={{ selected: i === 0 }}
                       onPress={() =>
                         set("photos", [
@@ -359,7 +360,7 @@ export function ProfileForm({
                 <Field
                   label={t("heightCm")}
                   placeholder={t("unknown")}
-                  value={draft.height === "invalid" ? "" : draft.height}
+                  value={draft.height === "invalid" ? "" : formatNumber(draft.height, lang)}
                   keyboardType="decimal-pad"
                   error={errors.includes("height")}
                   onChangeText={(v: string) => set("height", asciiDigits(v))}
@@ -369,7 +370,7 @@ export function ProfileForm({
                   <Field
                     style={{ flex: 1 }}
                     label={t("feet")}
-                    value={imperial.feet}
+                    value={formatNumber(imperial.feet, lang)}
                     keyboardType="numeric"
                     onChangeText={(v: string) => setImperialValue("feet", v)}
                     error={errors.includes("height")}
@@ -377,7 +378,7 @@ export function ProfileForm({
                   <Field
                     style={{ flex: 1 }}
                     label={t("inches")}
-                    value={imperial.inches}
+                    value={formatNumber(imperial.inches, lang)}
                     keyboardType="decimal-pad"
                     onChangeText={(v: string) => setImperialValue("inches", v)}
                     error={errors.includes("height")}
@@ -392,7 +393,7 @@ export function ProfileForm({
                 value={otherCity ? "__other" : draft.city}
                 options={[
                   { value: "", label: t("chooseAnswer") },
-                  ...cities.map((value) => ({ value, label: value })),
+                  ...cities.map((value) => ({ value, label: displayText(value, lang) })),
                   { value: "__other", label: t("otherCity") },
                 ]}
                 onChange={(v: string) => {
@@ -475,7 +476,7 @@ export function ProfileForm({
             value={draft.family}
             options={[
               { value: "Unknown", label: t("unknown") },
-              ...families.map((value) => ({ value, label: value })),
+              ...families.map((value) => ({ value, label: displayText(value, lang) })),
             ]}
             onChange={(v: string) => set("family", v)}
           />
@@ -499,7 +500,7 @@ export function ProfileForm({
                   value={draft.branches?.[branch] ?? "Unknown"}
                   options={[
                     { value: "Unknown", label: t("unknown") },
-                    ...families.map((value) => ({ value, label: value })),
+                    ...families.map((value) => ({ value, label: displayText(value, lang) })),
                   ]}
                   onChange={(value: string) =>
                     set("branches", { ...draft.branches, [branch]: value })
@@ -523,13 +524,13 @@ export function ProfileForm({
                   value={
                     draft.siblingSummary[key] == null
                       ? ""
-                      : String(draft.siblingSummary[key])
+                      : formatNumber(draft.siblingSummary[key], lang)
                   }
                   placeholder={t("unanswered")}
                   keyboardType="numeric"
                   error={errors.includes(key)}
                   onChangeText={(v: string) =>
-                    set("siblingSummary", { ...draft.siblingSummary, [key]: v })
+                    set("siblingSummary", { ...draft.siblingSummary, [key]: asciiDigits(v) })
                   }
                 />
               ))}
@@ -560,12 +561,12 @@ export function ProfileForm({
                         value={
                           draft.children.count == null
                             ? ""
-                            : String(draft.children.count)
+                            : formatNumber(draft.children.count, lang)
                         }
                         keyboardType="numeric"
                         error={errors.includes("childrenCount")}
                         onChangeText={(v: string) =>
-                          set("children", { ...draft.children, count: v })
+                          set("children", { ...draft.children, count: asciiDigits(v) })
                         }
                       />
                       <Field
@@ -615,11 +616,11 @@ export function ProfileForm({
               <Field
                 style={fieldStyle}
                 label={t("eventYear")}
-                value={draft.eventId.year}
+                value={formatNumber(draft.eventId.year, lang)}
                 keyboardType="numeric"
                 maxLength={4}
                 onChangeText={(v: string) =>
-                  set("eventId", { ...draft.eventId, year: v })
+                  set("eventId", { ...draft.eventId, year: asciiDigits(v) })
                 }
                 error={errors.includes("eventYear")}
               />
@@ -718,7 +719,7 @@ export function ProfileForm({
                 ]}
               >
                 <Txt style={ui.h3}>
-                  {t("contact")} {index + 1}
+                  {t("contact")} {formatNumber(index + 1, lang)}
                 </Txt>
                 <Button
                   variant="outline"
@@ -823,12 +824,12 @@ export function ProfileForm({
           <View style={ui.row}>
             {portrait(70, 85)}
             <View style={{ flex: 1 }}>
-              <Txt style={ui.h2}>{draft.name || t("name")}</Txt>
+              <Txt style={ui.h2}>{displayText(draft.name, lang) || t("name")}</Txt>
               <Txt style={ui.body}>
-                {[draft.city, draft.job].filter(Boolean).join(" · ")}
+                {[draft.city, draft.job].filter(Boolean).map((value) => displayText(value, lang)).join(" · ")}
               </Txt>
               <Txt style={ui.label}>
-                {draft.father || t("unknown")} · {draft.mother || t("unknown")}
+                {displayText(draft.father, lang) || t("unknown")} · {displayText(draft.mother, lang) || t("unknown")}
               </Txt>
             </View>
           </View>
@@ -856,7 +857,7 @@ export function ProfileForm({
                   )}
                 </Txt>
                 <Txt style={ui.small}>
-                  {contact.phone || t("contactPhone")}
+                  {formatPhone(contact.phone, lang) || t("contactPhone")}
                   {contact.preferred ? ` · ${t("preferred")}` : ""}
                   {contact.whatsapp ? " · WhatsApp" : ""}
                 </Txt>

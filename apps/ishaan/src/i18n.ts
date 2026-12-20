@@ -1,3 +1,4 @@
+import { displayText } from "./display.mjs";
 export type Language = "en" | "hi";
 const strings = {
   discover: ["Discover", "प्रोफ़ाइल खोजें"],
@@ -39,7 +40,7 @@ const strings = {
   ],
   searchPlaceholder: [
     "Name, Ishaan ID, or “women in Pune aged 25–30”",
-    "नाम, ईशान ID, या “पुणे में 25–30 साल की महिला”",
+    "नाम, ईशान ID, या “पुणे में २५–३० साल की महिला”",
   ],
   search: ["Search", "खोजें"],
   searchHint: [
@@ -277,7 +278,7 @@ const strings = {
   inches: ["Inches", "इंच"],
   heightHelp: [
     "Leave blank if unknown. Inches must be less than 12.",
-    "अज्ञात होने पर खाली छोड़ें। इंच 12 से कम होना चाहिए।",
+    "अज्ञात होने पर खाली छोड़ें। इंच १२ से कम होना चाहिए।",
   ],
   workCity: [
     "Work city / location (optional)",
@@ -300,7 +301,7 @@ const strings = {
   siblingSummary: ["Brothers & sisters (optional)", "भाई और बहन (वैकल्पिक)"],
   siblingHelp: [
     "Enter 0 only when there are none. A blank means not answered. Counts do not create family-network people.",
-    "कोई न होने पर ही 0 भरें। खाली का मतलब उत्तर नहीं दिया। गिनती से पारिवारिक नेटवर्क में व्यक्ति नहीं जुड़ते।",
+    "कोई न होने पर ही ० भरें। खाली का मतलब उत्तर नहीं दिया। गिनती से पारिवारिक नेटवर्क में व्यक्ति नहीं जुड़ते।",
   ],
   brothersMarried: ["Married brothers", "विवाहित भाई"],
   brothersUnmarried: ["Unmarried brothers", "अविवाहित भाई"],
@@ -320,7 +321,7 @@ const strings = {
   ],
   childrenDetails: [
     "Brief details to share (optional, up to 500 characters)",
-    "संक्षिप्त जानकारी (वैकल्पिक, 500 अक्षर तक)",
+    "संक्षिप्त जानकारी (वैकल्पिक, ५०० अक्षर तक)",
   ],
   historicalIdentifiers: [
     "Earlier biodata references (optional)",
@@ -411,7 +412,7 @@ const strings = {
   uploadPdf: ["Attach a PDF", "PDF जोड़ें"],
   pdfHelp: [
     "Attach a biodata up to 3 MB. Automatic extraction is not connected yet; enter and review the fields below.",
-    "3 MB तक का बायोडाटा जोड़ें। स्वचालित जानकारी निकालना अभी उपलब्ध नहीं है; नीचे जानकारी भरें।",
+    "३ एमबी तक का बायोडाटा जोड़ें। स्वचालित जानकारी निकालना अभी उपलब्ध नहीं है; नीचे जानकारी भरें।",
   ],
   fileError: [
     "Could not read this file. Use a PDF or image under the stated limit.",
@@ -544,12 +545,12 @@ export function relationshipLabel(
   candidate: string,
   preciseRelation?: string,
 ) {
-  if (relation === "self") return `${name} · ${tr(lang, "self")}`;
-  const relationship =
-    relation === "relative" && preciseRelation?.trim()
-      ? preciseRelation.trim()
-      : tr(lang, relation);
+  const displayName = displayText(name, lang);
+  const displayCandidate = displayText(candidate, lang);
+  if (relation === "self") return `${displayName} · ${tr(lang, "self")}`;
+  const customRelationship = relation === "relative" ? preciseRelation?.trim() : "";
+  const relationship = customRelationship || tr(lang, relation);
   return lang === "hi"
-    ? `${name} · ${candidate} के ${relationship}`
-    : `${name} · ${relationship.toLowerCase()} of ${candidate}`;
+    ? `${displayName} · ${displayCandidate} के ${relationship}`
+    : `${displayName} · ${customRelationship || relationship.toLowerCase()} of ${displayCandidate}`;
 }
