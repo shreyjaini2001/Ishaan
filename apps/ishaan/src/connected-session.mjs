@@ -40,6 +40,7 @@ const profileKeys = [
   "about",
   "formerId",
   "branches",
+  "familyIds",
   "variant",
   "contacts",
   "siblingSummary",
@@ -66,6 +67,8 @@ const emptyState = () => ({
   challenge: null,
   account: null,
   membership: "setup",
+  catalogueReviewer: false,
+  parivaars: [],
   represented: [],
   grants: [],
   selectedCandidateId: "",
@@ -108,6 +111,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     createKeys = new Map(),
     sendKeys = new Map(),
     familyKeys = new Map(),
+    catalogueKeys = new Map(),
     replyKeys = new Map();
   const emit = (changes) => {
     state = { ...state, ...changes };
@@ -119,6 +123,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     createKeys.clear();
     sendKeys.clear();
     familyKeys.clear();
+    catalogueKeys.clear();
     replyKeys.clear();
     state = { ...emptyState(), error, mediaScope: state.mediaScope + 1 };
     for (const listener of listeners) listener();
@@ -138,6 +143,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       pingOffset: 0,
       detail: null,
       interest: null,
+      parivaars: [],
+      catalogueReviewer: false,
       mediaScope: state.mediaScope + 1,
       ...changes,
     });
@@ -157,6 +164,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     return {
       account: me.account,
       membership: me.membership,
+      catalogueReviewer: me.catalogueReviewer === true,
       represented: me.represented,
       grants: me.grants,
       selectedCandidateId,
@@ -172,15 +180,16 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       // discover lost access while these reads are pending, even under the same login.
       scope++;
       clearPrivateViews({ ...fields, phase: "ready", challenge: null });
-      const [profiles, saved, pings] = await Promise.all([
+      const [profiles, saved, pings, parivaars] = await Promise.all([
         me.membership === "member"
           ? client.listProfiles(query)
           : { items: [], total: 0 },
         me.membership === "member" ? client.listSaved() : { items: [] },
         client.listPings({ limit: 20, offset: 0 }),
+        client.listParivaars(),
       ]);
       if (!authorityIsCurrent(generation, scope)) return null;
-      if (![profiles.items, saved.items, pings.items].every(Array.isArray))
+      if (![profiles.items, saved.items, pings.items, parivaars.items].every(Array.isArray))
         throw failure("invalid_response");
       emit({
         profiles: profiles.items,
@@ -188,6 +197,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
         query,
         saved: saved.items,
         pings: pings.items,
+        parivaars: parivaars.items,
         hasMorePings: pings.items.length === 20,
         pingOffset: pings.items.length,
       });
@@ -324,6 +334,22 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       throw error;
     }
   }
+  async function catalogueMutation(operation, id, input) {
+    const generation = epoch;
+    const fingerprint = JSON.stringify([operation, id, input]);
+    if (!catalogueKeys.has(fingerprint)) catalogueKeys.set(fingerprint, requestId());
+    try {
+      const result = await mediaRequest(() => id === null
+        ? client[operation](input, catalogueKeys.get(fingerprint))
+        : client[operation](id, input, catalogueKeys.get(fingerprint)));
+      if (generation === epoch) catalogueKeys.delete(fingerprint);
+      return result;
+    } catch (error) {
+      if (generation === epoch && error?.status >= 400 && error.status < 500)
+        catalogueKeys.delete(fingerprint);
+      throw error;
+    }
+  }
   const session = {
     getSnapshot: () => state,
     subscribe: (listener) => {
@@ -406,6 +432,21 @@ export function createConnectedSession({ client, requestId = makeKey }) {
         return scopedRead(generation, () => client.getProfile(id), (detail) => emit({ detail }));
       }),
     previewBiodata: (data) => mediaRequest(() => client.previewBiodata(data)),
+    listParivaars: () => mediaRequest(() => client.listParivaars()),
+    refreshCatalogue: async () => {
+      const generation = epoch, scope = state.mediaScope;
+      const result = await mediaRequest(() => client.listParivaars());
+      if (!authorityIsCurrent(generation, scope)) throw failure("authentication_superseded");
+      if (!Array.isArray(result?.items)) throw failure("invalid_response");
+      emit({ parivaars: result.items });
+      return result;
+    },
+    listCatalogueSubmissions: (query = {}) =>
+      mediaRequest(() => client.listCatalogueSubmissions(query)),
+    listCatalogueReview: (query = {}) =>
+      mediaRequest(() => client.listCatalogueReview(query)),
+    submitCatalogue: (input) => catalogueMutation("submitCatalogue", null, input),
+    decideCatalogue: (id, input) => catalogueMutation("decideCatalogue", id, input),
     getProfileMedia: (id) =>
       mediaRequest(() => client.getProfileMedia(id), { candidateId: id }),
     getMediaFile: (id, fileId) =>

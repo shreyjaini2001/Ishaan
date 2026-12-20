@@ -92,6 +92,27 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (Array.isArray(key)) fail(400, "invalid_idempotency_key");
       if (method === "GET" && path === "/api/me") { json(200, store.me(actorId)); return; }
       if (method === "POST" && path === "/api/auth/logout") { await readJson(request); json(200, store.logout(token)); return; }
+      if (path.startsWith("/api/catalogue/")) {
+        if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
+        if (method === "GET" && path === "/api/catalogue/parivaars") { json(200, store.catalogue.list(token, query)); return; }
+        if (method === "GET" && path === "/api/catalogue/submissions") { json(200, store.catalogue.submissions(token, query)); return; }
+        if (method === "GET" && path === "/api/catalogue/review") { json(200, store.catalogue.submissions(token, query, true)); return; }
+        const decision = path.match(/^\/api\/catalogue\/submissions\/([^/]+)\/decision$/);
+        if (method === "POST" && (path === "/api/catalogue/submissions" || decision)) {
+          object(query, []);
+          if (decision) store.catalogue.requireReviewer(actorId);
+          const input = await readJson(request);
+          const currentActor = store.authenticate(token);
+          if (decision) {
+            store.catalogue.requireReviewer(currentActor);
+            let id;
+            try { id = decodeURIComponent(decision[1]); } catch { fail(404, "not_found"); }
+            json(200, store.catalogue.decide(token, id, input, key));
+          } else json(201, store.catalogue.submit(token, input, key));
+          return;
+        }
+        fail(404, "not_found");
+      }
       if (path === "/api/notifications" || path.startsWith("/api/notifications/")) {
         if (new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length) fail(400, "validation");
         if (method === "GET" && path === "/api/notifications") { json(200, store.notifications.list(token, query)); return; }
@@ -129,7 +150,10 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
         fail(404, "not_found");
       }
       if (method === "GET" && path === "/api/profiles") { json(200, store.listProfiles(actorId, query)); return; }
-      if (method === "POST" && path === "/api/profiles") { json(201, store.createProfile(actorId, await readJson(request), key)); return; }
+      if (method === "POST" && path === "/api/profiles") {
+        const input = await readJson(request);
+        json(201, store.createProfile(store.authenticate(token), input, key, token)); return;
+      }
       if (method === "POST" && path === "/api/biodata/preview") {
         object(query, []);
         await runMediaUpload(actorId, async () => {
@@ -171,7 +195,10 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       if (interestContext && method === "GET") { json(200, store.interestContext(actorId, interestContext[1], query)); return; }
       const profile = path.match(/^\/api\/profiles\/([^/]+)$/);
       if (profile && method === "GET") { json(200, store.getProfile(actorId, profile[1])); return; }
-      if (profile && method === "PATCH") { json(200, store.updateProfile(actorId, profile[1], await readJson(request))); return; }
+      if (profile && method === "PATCH") {
+        const input = await readJson(request);
+        json(200, store.updateProfile(store.authenticate(token), profile[1], input, token)); return;
+      }
       const manager = path.match(/^\/api\/profiles\/([^/]+)\/manager-requests$/);
       if (manager && method === "POST") { json(201, store.requestManager(actorId, manager[1], await readJson(request))); return; }
       if (method === "GET" && path === "/api/grants") { json(200, store.listGrants(actorId)); return; }

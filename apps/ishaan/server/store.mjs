@@ -7,6 +7,8 @@ import { ApiError, fail, object, text, oneOf, normalizePhone, requestKey, profil
 import { FamilyStore, migrateFamily, ensureCandidatePerson } from "./family-store.mjs";
 import { NotificationStore, migrateNotifications } from "./notifications.mjs";
 import { RepliesStore, migrateReplies } from "./replies-store.mjs";
+import { CatalogueStore, migrateCatalogue } from "./catalogue-store.mjs";
+import { catalogueLabels, normalizeCatalogueName, resolveParivaar } from "../src/catalogue.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -14,7 +16,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -27,6 +29,7 @@ export class IshaanStore {
     this.db = new DatabaseSync(dbPath, { timeout: 5000, enableForeignKeyConstraints: true, allowExtension: false });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     this.migrate();
+    this.catalogue = new CatalogueStore(this);
     if (seed) this.seed();
     this.family = new FamilyStore(this);
     this.notifications = new NotificationStore(this);
@@ -89,6 +92,7 @@ export class IshaanStore {
       if (version < 4) migrateFamily(this);
       if (version < 5) migrateNotifications(this);
       if (version < 6) migrateReplies(this);
+      if (version < 7) migrateCatalogue(this);
     });
   }
 
@@ -110,7 +114,7 @@ export class IshaanStore {
         const account = state.accounts.find((a) => a.candidateId === profile.id);
         // Published fictional contacts are deliberately separate from sign-in numbers.
         const contacts = profile.contacts.map(({ accountId, ...contact }, i) => ({ ...contact, whatsapp: false, preferred: i === 0 }));
-        const data = { ...profile, contacts, demoOnly: true };
+        const data = this.catalogue.profile({ ...profile, contacts, demoOnly: true });
         this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(profile.id, account.id, profile.status, JSON.stringify(data), this.now());
         this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(profile.id, account.id);
         ensureCandidatePerson(this, profile.id, account.id);
@@ -227,11 +231,12 @@ export class IshaanStore {
         },
       }];
     });
-    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", grants: this.listGrants(actorId).items, represented };
+    return { account: this.accountProjection(account), membership: this.isMember(actorId) ? "member" : "setup", catalogueReviewer: this.catalogue.isReviewer(actorId), grants: this.listGrants(actorId).items, represented };
   }
   publicProfile(data) {
     // Pick known profile fields rather than ever returning account/auth records or arbitrary JSON.
-    const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
+    data = this.catalogue.profile(data);
+    const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "familyIds", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
     const projection = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
     const primary = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND position=0").get(data.id);
     if (primary) projection.primaryPhotoId = primary.id;
@@ -240,7 +245,23 @@ export class IshaanStore {
   listProfiles(actorId, query = {}) {
     this.requireMember(actorId);
     const { filters, q, limit, offset } = searchInput(query), state = this.state(actorId);
-    const profiles = searchProfiles(state, filters, q);
+    const entries = this.catalogue.entries(), familyFilter = filters.family;
+    // Shared visibility filters run first, before catalogue search terms can add matches.
+    delete filters.family;
+    state.profiles = state.profiles.map(profile => this.catalogue.profile(profile));
+    let eligible = searchProfiles(state, filters, "");
+    if (familyFilter) {
+      const selected = entries.find(entry => entry.id === familyFilter) ?? resolveParivaar(entries, familyFilter);
+      eligible = eligible.filter(profile => selected
+        ? Object.values(profile.familyIds).includes(selected.id)
+        : Object.values(profile.branches).some(value => normalizeCatalogueName(value) === normalizeCatalogueName(familyFilter)));
+    }
+    const searched = new Set(searchProfiles({ ...state, profiles: eligible }, filters, q).map(profile => profile.id));
+    const normalized = normalizeCatalogueName(q);
+    const profiles = eligible.filter(profile => searched.has(profile.id) || (normalized && Object.values(profile.familyIds).some(id => {
+      const entry = entries.find(item => item.id === id);
+      return entry && catalogueLabels(entry).some(label => normalizeCatalogueName(label).includes(normalized));
+    })));
     return { items: profiles.slice(offset, offset + limit).map((p) => this.publicProfile(p)), total: profiles.length, limit, offset };
   }
   visibleProfile(actorId, id) {
@@ -416,11 +437,13 @@ export class IshaanStore {
     this.db.prepare("INSERT INTO idempotency VALUES (?,?,?,?,?)").run(actorId, key, operation, fingerprint, JSON.stringify(result));
     return result;
   }
-  createProfile(actorId, input, key) {
+  createProfile(actorId, input, key, token) {
     this.account(actorId);
-    return this.transaction(() => this.idempotent(actorId, key, "createProfile", input, () => {
+    return this.transaction(() => {
+      if (token !== undefined) actorId = this.authenticate(token);
+      return this.idempotent(actorId, key, "createProfile", input, () => {
       if (this.account(actorId).candidate_id) fail(409, "candidate_already_exists");
-      const data = profileInput(input, null, new Date(this.now()));
+      const data = this.catalogue.profile(profileInput(input, null, new Date(this.now())));
       const number = this.db.prepare("UPDATE counters SET value=value+1 WHERE name='candidate' RETURNING value").get().value;
       const id = `ISH-${number}`, now = this.now();
       const profile = { ...data, id, demoOnly: true, updatedAt: new Date(now).toISOString().slice(0, 10) };
@@ -428,16 +451,18 @@ export class IshaanStore {
       this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(id, actorId);
       ensureCandidatePerson(this, id, actorId);
       return { profile: this.publicProfile(profile) };
-    }));
+      });
+    });
   }
-  updateProfile(actorId, id, input) {
+  updateProfile(actorId, id, input, token) {
     if (!input || typeof input !== "object" || Array.isArray(input)) fail(400, "invalid_body");
     return this.transaction(() => {
+      if (token !== undefined) actorId = this.authenticate(token);
       const state = this.state(actorId, id);
       if (!can(state, "edit", actorId, id)) fail(403, "permission");
       if (input.status !== undefined && owner(state, id)?.id !== actorId) fail(403, "candidate_only_status_change");
       const old = state.profiles.find((p) => p.id === id);
-      const profile = { ...old, ...profileInput(input, old, new Date(this.now())), id, updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
+      const profile = { ...old, ...this.catalogue.profile(profileInput(input, old, new Date(this.now()))), id, updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
       this.db.prepare("UPDATE profiles SET status=?,data=?,updated_at=? WHERE id=?").run(profile.status, JSON.stringify(profile), this.now(), id);
       return { profile: this.publicProfile(profile) };
     });

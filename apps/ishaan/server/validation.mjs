@@ -42,7 +42,7 @@ export function requestKey(value) {
 const RELATIONS = ["self", "father", "mother", "brother", "sister", "mama", "mami", "mausi", "mausa", "chacha", "chachi", "bua", "fufa", "dadaji", "dadiji", "nanaji", "naniji", "relative", "friend"];
 export const MANAGER_RELATIONS = RELATIONS.filter((r) => !["self", "friend"].includes(r));
 export const LEVELS = ["reader", "restricted", "full"];
-const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId"];
+const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "familyIds", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId"];
 
 export function profileInput(input, previous = null, now = new Date()) {
   object(input, FIELDS);
@@ -65,9 +65,23 @@ export function profileInput(input, previous = null, now = new Date()) {
   result.samaj = canonicalSamaj(data.samaj ?? "Porwad");
   if (!result.samaj) fail(400, "validation", ["samaj"]);
   result.family = text(data.family ?? "Unknown", "family", { required: true });
-  const branches = data.branches ?? { dada: result.family };
-  object(branches, ["dada", "dadi", "nana", "nani"]);
+  object(data.branches ?? {}, ["dada", "dadi", "nana", "nani"]);
+  const branches = { ...(previous?.branches ?? {}), ...(data.branches ?? { dada: result.family }) };
   result.branches = Object.fromEntries(["dada", "dadi", "nana", "nani"].map((key) => [key, text(branches[key] ?? "Unknown", `branches.${key}`, { required: true })]));
+  // Legacy clients can still submit names. An edited name clears its old ID;
+  // explicit IDs are validated against the approved catalogue in the store.
+  if (input.family !== undefined && input.branches?.dada === undefined) result.branches.dada = result.family;
+  result.family = result.branches.dada;
+  if (input.familyIds !== undefined) object(input.familyIds, ["dada", "dadi", "nana", "nani"]);
+  result.familyIds = { ...(previous?.familyIds ?? {}) };
+  for (const branch of ["dada", "dadi", "nana", "nani"]) {
+    if (input.branches?.[branch] !== undefined || (branch === "dada" && input.family !== undefined)) delete result.familyIds[branch];
+    if (input.familyIds && Object.hasOwn(input.familyIds, branch)) {
+      const value = input.familyIds[branch];
+      if (value !== null && (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(value))) fail(400, "validation", [`familyIds.${branch}`]);
+      result.familyIds[branch] = value;
+    }
+  }
   if (!Array.isArray(data.contacts) || data.contacts.length < 1 || data.contacts.length > 10) fail(400, "validation", ["contacts"]);
   result.contacts = data.contacts.map((contact) => {
     object(contact, ["name", "relation", "phone", "whatsapp", "preferred", "relationDetails"]);

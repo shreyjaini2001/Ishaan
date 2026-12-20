@@ -47,7 +47,7 @@ npm run test:server
 - Profile cards, profile details and generated English sample biodatas show feet/inches alongside centimetres. Displayed inches round to the nearest whole inch, carrying twelve inches into the next foot; entered height precision, canonical centimetres and filter behavior are unchanged. The profile form accepts either unit.
 - Local PDF attachment/download, a primary image and photo gallery, device-local drafts and state persistence.
 - Recorded relationship paths, new/existing-person selection, reported vs confirmed links, social-link distinction, and ancestry-cycle rejection.
-- Controlled example dropdowns and a tested canonical Porwad/Porwaad alias rule. Fuzzy catalogue suggestions, submissions, and full catalogue expansion remain pending.
+- Reviewed parivaar entries with stable IDs, Hindi labels, approved aliases, explicit spelling suggestions and an Other option. Connected members can submit missing names or aliases for a separately authorized review queue. The canonical Porwad/Porwaad community alias remains distinct from parivaar identities.
 
 The demo offers five suggested cities plus other-city entry and four example family names. Unknown values remain explicit. It does not yet implement every field in the product specification. Newly entered relatives, identity matching, and deceased-record editing need the fuller relationship-review workflow; the demo does not merge people automatically. Sibling summaries do not create anonymous people or family links.
 
@@ -71,9 +71,11 @@ Interest previews show the authenticated sender, named recipient, exact audience
 
 The standalone demo's state and permissions live on the device and can be changed by someone with access to it. They are not secure account isolation. Connected mode uses authenticated server sessions and candidate approval, but its development code does not prove ownership of a real phone. Live OTP/email/Google providers, account recovery, and hosted infrastructure are still required before real member use.
 
-The local API now persists profiles, grants, sessions, interests, short replies, notification read markers, photos, biodatas, and recorded family connections. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, reviewed alias catalogues, external notification delivery, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
+The local API now persists profiles, grants, sessions, interests, short replies, notification read markers, photos, biodatas, recorded family connections, and reviewed parivaar entries. Production integration still needs provider-backed identity, a deployed service, protected file storage with malware handling and retention rules, community-led catalogue curation, external notification delivery, and operational safeguards. Candidate verification contacts are separate from published contact details in both the UI model and API. Managers can update authorized profile contacts, while the candidate controls sign-in identity and the original PDF.
 
-OCR for scans and photographed forms, live AI search, external notifications, support delivery, matchmaker assignments, catalogue mutation after review, person-account claims, duplicate merging, and steward review of unregistered relatives remain future work. Demo review-desk approvals only update local request status. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
+OCR for scans and photographed forms, live AI search, external notifications, support delivery, matchmaker assignments, additional community/gotra catalogues, person-account claims, duplicate merging, and steward review of unregistered relatives remain future work. The standalone demo's old review-desk approvals only update local request status; durable parivaar review uses the connected workspace. The demo search parser must eventually be replaced by validated structured queries that respect the exclusions for complexion and weight. Income, Manglik status, and parent portraits remain undecided.
+
+See [phase six](../../project-docs/phase-six.md) for the parivaar catalogue and reviewer setup. The [member onboarding path](../../project-docs/member-onboarding.md) explains how a family can prepare a profile from a supplied WhatsApp biodata and which steps still need a real-member pilot. No automated WhatsApp import is configured.
 
 Demo uploads are held in device storage, with a 3 MiB PDF limit. The local development API accepts PDFs up to 5 MiB and JPEG or PNG photos up to 2 MiB each. Original attached PDFs retain their content and language. Generated fictional PDFs use English text.
 
@@ -87,6 +89,9 @@ Demo uploads are held in device storage, with a 3 MiB PDF limit. The local devel
 | `src/connected-session.mjs` | Session lifecycle, private cache isolation, and retry-safe actions |
 | `src/connected-i18n.ts` | Connected-mode interface and error translations |
 | `src/forms.tsx` | Progressive candidate form and draft workflow |
+| `src/catalogue.mjs` | Stable example parivaars, reviewed-label resolution and bounded spelling suggestions |
+| `src/catalogue-ui.tsx` | Bilingual parivaar picker, private submissions and reviewer workspace |
+| `server/catalogue-store.mjs` | Durable catalogue, current reviewer authority and transactional decisions |
 | `src/profile-fields.mjs` | Shared extended-field validation and normalization |
 | `src/api-client.mjs` | Explicit HTTP adapter with an in-memory session |
 | `src/domain.mjs` | Shared local model, search, permissions, ping and graph rules |

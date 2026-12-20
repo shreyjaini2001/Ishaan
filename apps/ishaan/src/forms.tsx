@@ -5,7 +5,9 @@ import { tr, relationshipLabel } from "./i18n";
 import { displayText, formatNumber, formatPhone } from "./display.mjs";
 import { connectedTr } from "./connected-i18n";
 import { BiodataReview } from "./connected-media";
-import { families, cities, validateDraft } from "./domain.mjs";
+import { cities, validateDraft } from "./domain.mjs";
+import { INITIAL_PARIVAARS } from "./catalogue.mjs";
+import { ParivaarPicker } from "./catalogue-ui";
 import { pickBiodata, pickPhotos } from "./media";
 import {
   siblingCountKeys,
@@ -37,6 +39,7 @@ export const blankDraft = () => ({
     nana: "Unknown",
     nani: "Unknown",
   },
+  familyIds: { dada: null, dadi: null, nana: null, nani: null },
   phone: "",
   email: "",
   verified: false,
@@ -70,6 +73,8 @@ export function ProfileForm({
   notify,
   connectedPortrait,
   biodataPreview,
+  parivaarEntries = INITIAL_PARIVAARS,
+  onCatalogueRequest,
 }: any) {
   const t = (key: string) =>
     serviceMode ? connectedTr(lang, key) : tr(lang, key);
@@ -79,6 +84,8 @@ export function ProfileForm({
           ...blankDraft(),
           ...initial,
           height: String(initial.height ?? ""),
+          branches: { ...blankDraft().branches, ...initial.branches },
+          familyIds: Object.hasOwn(initial, "familyIds") ? { ...initial.familyIds } : undefined,
           phone: initial.phone ?? "",
           siblingSummary: {
             ...blankDraft().siblingSummary,
@@ -130,6 +137,13 @@ export function ProfileForm({
     ...(empty ? [{ value: "", label: t("chooseAnswer") }] : []),
     ...keys.map((value) => ({ value, label: t(value) })),
   ];
+  const setBranch = (branch: string, name: string, id: string | null) =>
+    setDraft((previous: any) => ({
+      ...previous,
+      ...(branch === "dada" ? { family: name } : {}),
+      branches: { ...previous.branches, [branch]: name },
+      familyIds: { ...previous.familyIds, [branch]: id },
+    }));
   const portrait = (width: number, height: number) => connectedPortrait?.(width, height) ?? (
     <Portrait width={width} height={height} variant={draft.variant} uri={draft.photos?.[0]} />
   );
@@ -470,15 +484,16 @@ export function ProfileForm({
             value={draft.mother}
             onChangeText={(v: string) => set("mother", v)}
           />
-          <Select
+          <ParivaarPicker
             style={fieldStyle}
+            lang={lang}
             label={t("dada")}
             value={draft.family}
-            options={[
-              { value: "Unknown", label: t("unknown") },
-              ...families.map((value) => ({ value, label: displayText(value, lang) })),
-            ]}
-            onChange={(v: string) => set("family", v)}
+            entryId={draft.familyIds?.dada}
+            entries={parivaarEntries}
+            serviceMode={serviceMode}
+            onRequest={onCatalogueRequest ? (name: string) => onCatalogueRequest(draft, name) : undefined}
+            onChange={(name: string, id: string | null) => setBranch("dada", name, id)}
           />
           <Txt style={[ui.small, { width: "100%" }]}>{t("branchHelp")}</Txt>
           <View style={{ width: "100%", gap: 16 }}>
@@ -493,18 +508,17 @@ export function ProfileForm({
           {optionalOpen && (
             <>
               {["dadi", "nana", "nani"].map((branch) => (
-                <Select
+                <ParivaarPicker
                   key={branch}
                   style={fieldStyle}
+                  lang={lang}
                   label={t(branch)}
                   value={draft.branches?.[branch] ?? "Unknown"}
-                  options={[
-                    { value: "Unknown", label: t("unknown") },
-                    ...families.map((value) => ({ value, label: displayText(value, lang) })),
-                  ]}
-                  onChange={(value: string) =>
-                    set("branches", { ...draft.branches, [branch]: value })
-                  }
+                  entryId={draft.familyIds?.[branch]}
+                  entries={parivaarEntries}
+                  serviceMode={serviceMode}
+                  onRequest={onCatalogueRequest ? (name: string) => onCatalogueRequest(draft, name) : undefined}
+                  onChange={(name: string, id: string | null) => setBranch(branch, name, id)}
                 />
               ))}
               <Txt

@@ -86,6 +86,7 @@ function mockWorkspace() {
     listProfiles: async () => ({ items: [{ id: "ISH-visible", name: "Fictional B" }], total: 1 }),
     listSaved: async () => ({ items: [{ id: "ISH-bookmark" }] }),
     listPings: async () => ({ items: [{ id: "private-ping-a" }] }),
+    listParivaars: async () => ({ items: [] }),
     getProfile: async id => ({ profile: { id, name: "Previously authorized detail" }, recipients: [] }),
     interestContext: async (id, source) => ({ fromCandidateId: source, toCandidateId: id, remaining: 3, canSend: true, sender: { id: "account-a" }, recipients: [{ id: "target-account", audience: [{ id: "account-a" }, { id: "target-account" }] }] }),
     sendPing: async () => ({ ping: { id: "new-private-ping" } }),

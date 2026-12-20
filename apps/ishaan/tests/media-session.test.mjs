@@ -41,7 +41,7 @@ function workspace(initial) {
       if (path === "/api/dev/otp/verify") return json({ token, account: me.account });
       if (path === "/api/auth/logout") return json({ ok: true });
       if (path === "/api/me") return json(me);
-      if (["/api/profiles", "/api/saved", "/api/pings"].includes(path)) return json({ items: [], total: 0 });
+      if (["/api/profiles", "/api/saved", "/api/pings", "/api/catalogue/parivaars"].includes(path)) return json({ items: [], total: 0 });
       throw new Error(`Unexpected request ${key}`);
     },
   });

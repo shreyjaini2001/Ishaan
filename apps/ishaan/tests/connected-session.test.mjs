@@ -17,6 +17,7 @@ function fixture() {
     async verifyOtp() { signedIn = true; return { account: { id: "candidate", name: "Fictional Member", candidateId: profile.id } }; },
     async me() { return { account: { id: "candidate", candidateId: profile.id }, membership: "member", grants: [], represented: [{ profile, level: "candidate", relation: "self", permissions: { send: true, edit: true, publish: true, approve: true } }] }; },
     async listProfiles() { return { items: [], total: 0 }; }, async listSaved() { return { items: [] }; }, async listPings() { return { items: [] }; },
+    async listParivaars() { return { items: [] }; },
     async interestContext() { return { fromCandidateId: profile.id, toCandidateId: "ISH-1002", canSend: true, remaining: 3, recipients: [{ id: "recipient", audience: [] }] }; },
   };
   const session = createConnectedSession({ client, requestId: () => `request_${++serial}` });

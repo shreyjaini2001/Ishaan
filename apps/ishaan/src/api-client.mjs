@@ -157,6 +157,19 @@ export function createApiClient({
       return result;
     },
     me: () => request("/me"),
+    listParivaars: () => request("/catalogue/parivaars"),
+    listCatalogueSubmissions: (query = {}) =>
+      request(`/catalogue/submissions?${queryString(query)}`),
+    submitCatalogue: (input, requestId) =>
+      request("/catalogue/submissions", {
+        method: "POST", body: input, idempotencyKey: requestId,
+      }),
+    listCatalogueReview: (query = {}) =>
+      request(`/catalogue/review?${queryString(query)}`),
+    decideCatalogue: (id, input, requestId) =>
+      request(`/catalogue/submissions/${key(id)}/decision`, {
+        method: "POST", body: input, idempotencyKey: requestId,
+      }),
     health: () => request("/health", { authenticated: false }),
     listProfiles: (filters = {}) =>
       request(

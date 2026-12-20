@@ -38,7 +38,7 @@ function setup({ initial = membership(), initialPings = [] } = {}) {
     }
     if (path === "/api/auth/logout") return json({ ok: true });
     if (path === "/api/me") return json(me);
-    if (["/api/profiles", "/api/saved"].includes(path)) return json({ items: [], total: 0 });
+    if (["/api/profiles", "/api/saved", "/api/catalogue/parivaars"].includes(path)) return json({ items: [], total: 0 });
     if (path === "/api/pings") return json({ items: initialPings });
     throw new Error(`Unexpected request ${key}`);
   } });

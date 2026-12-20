@@ -21,10 +21,13 @@ import {
 import { ProfileForm } from "./forms";
 import { ConnectedMedia, ConnectedPortrait } from "./connected-media";
 import { ConnectedFamily } from "./connected-family";
+import { ConnectedCatalogues } from "./catalogue-ui";
+import { catalogueTr } from "./catalogue-i18n";
+import { catalogueLabel, INITIAL_PARIVAARS, resolveParivaar } from "./catalogue.mjs";
 import { familyTr } from "./family-i18n";
 import { connectedTr } from "./connected-i18n";
 import { relationshipLabel } from "./i18n";
-import { ageAt, families } from "./domain.mjs";
+import { ageAt } from "./domain.mjs";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
 import { asciiDigits } from "./profile-fields.mjs";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
@@ -45,6 +48,15 @@ const managerRelations = [
 ];
 const templates = ["interest", "call", "contact"];
 
+function profileParivaarLabel(profile: any, branch: string, entries: any[], lang: string) {
+  const value = branch === "dada" ? profile.family : profile.branches?.[branch];
+  if (!value || value === "Unknown") return catalogueTr(lang, "unknown");
+  const entry = profile.familyIds && Object.hasOwn(profile.familyIds, branch)
+    ? entries.find(item => item.id === profile.familyIds[branch])
+    : resolveParivaar(entries, value);
+  return entry ? catalogueLabel(entry, lang) : value;
+}
+
 /** Server projections are the only authority in connected mode; drafts stay in this component's memory. */
 export default function ConnectedApp({
   session,
@@ -64,6 +76,7 @@ export default function ConnectedApp({
   const wide = width >= 860;
   const [tab, setTab] = useState("discover");
   const [familyCandidateId, setFamilyCandidateId] = useState("");
+  const [catalogueName, setCatalogueName] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -160,6 +173,7 @@ export default function ConnectedApp({
     setFilterOpen(false);
     setTab("discover");
     setFamilyCandidateId("");
+    setCatalogueName("");
     setReplyPing(null);
     lastAction.current = null;
   }
@@ -346,7 +360,7 @@ export default function ConnectedApp({
             </Txt>
             <Txt style={ui.label}>
               {d(profile.job) || t(profile.work)} ·{" "}
-              {profile.family === "Unknown" ? t("unknown") : d(profile.family)}
+              {profileParivaarLabel(profile, "dada", state.parivaars ?? [], lang)}
             </Txt>
           </View>
         </View>
@@ -582,8 +596,8 @@ export default function ConnectedApp({
         {isReady && (
           <View style={ui.wrap}>
             {(isMember
-              ? ["discover", "saved", "family", "interests", "profiles"]
-              : ["profiles", "interests"]
+              ? ["discover", "saved", "family", "interests", "profiles", "catalogue"]
+              : ["profiles", "interests", "catalogue"]
             ).map((key) => (
               <Pill
                 key={key}
@@ -591,11 +605,12 @@ export default function ConnectedApp({
                 onPress={() => {
                   setTab(key);
                   if (key === "family") setFamilyCandidateId("");
+                  if (key === "catalogue") setCatalogueName("");
                   setNotice("");
                   if (key === "interests") run(() => session.loadPings());
                 }}
               >
-                {t(key)}
+                {key === "catalogue" ? catalogueTr(lang, "title") : t(key)}
               </Pill>
             ))}
           </View>
@@ -1074,6 +1089,18 @@ export default function ConnectedApp({
               lang={lang}
             />
           )}
+          {isReady && tab === "catalogue" && (
+            <ConnectedCatalogues
+              key={`${state.account.id}:${mediaScope}`}
+              session={session}
+              scope={mediaScope}
+              accountId={state.account.id}
+              entries={state.parivaars ?? []}
+              reviewer={state.catalogueReviewer === true}
+              initialName={catalogueName}
+              lang={lang}
+            />
+          )}
           <Txt style={ui.small}>{t("unavailableCapabilities")}</Txt>
         </View>
       </ScrollView>
@@ -1122,7 +1149,7 @@ export default function ConnectedApp({
           value={query.family ?? ""}
           options={[
             { value: "", label: t("any") },
-            ...families.map((value) => ({ value, label: d(value) })),
+            ...(state.parivaars ?? []).map((entry: any) => ({ value: entry.name, label: catalogueLabel(entry, lang) })),
           ]}
           onChange={(v: string) => setQuery({ ...query, family: v })}
         />
@@ -1170,6 +1197,16 @@ export default function ConnectedApp({
             canEditIdentity={false}
             serviceMode
             saving={busy}
+            parivaarEntries={isReady ? (state.parivaars ?? []) : INITIAL_PARIVAARS}
+            onCatalogueRequest={isReady ? (draft: any, name: string) => {
+              if (busy) return;
+              if (form.id) setEditDrafts(previous => ({ ...previous, [form.id]: draft }));
+              else setPrepared(draft);
+              setForm(null);
+              setCatalogueName(name);
+              setTab("catalogue");
+              setNotice(catalogueTr(lang, "savedDraft"));
+            } : undefined}
             connectedPortrait={formProfile?.primaryPhotoId
               ? (width: number, height: number) => (
                   <ConnectedPortrait
@@ -1287,7 +1324,7 @@ export default function ConnectedApp({
         onClose={() => session.closeDetail()}
       >
         {isMember && state.detail && (
-          <ProfileDetails profile={state.detail.profile} lang={lang} session={session} scope={mediaScope} />
+          <ProfileDetails profile={state.detail.profile} lang={lang} session={session} scope={mediaScope} parivaars={state.parivaars ?? []} />
         )}
         {isMember && state.detail && current && (
           <Button variant="outline" icon="family" disabled={busy} onPress={() => {
@@ -1416,14 +1453,14 @@ export default function ConnectedApp({
   );
 }
 
-function ProfileDetails({ profile: p, lang, session, scope }: any) {
+function ProfileDetails({ profile: p, lang, session, scope, parivaars }: any) {
   const t = (key: string) => connectedTr(lang, key);
   const d = (value: any) => displayText(value, lang);
   const n = (value: any) => formatNumber(value, lang);
-  const fact = (key: string, value: any) => (
+  const fact = (key: string, value: any, translate = true) => (
     <View key={key} style={{ gap: 4, minWidth: 180, flex: 1 }}>
       <Txt style={ui.label}>{t(key)}</Txt>
-      <Txt>{d(value) || t("unknown")}</Txt>
+      <Txt>{(translate ? d(value) : value) || t("unknown")}</Txt>
     </View>
   );
   return (
@@ -1468,8 +1505,8 @@ function ProfileDetails({ profile: p, lang, session, scope }: any) {
         {fact("motherName", p.mother)}
       </View>
       <View style={ui.wrap}>
-        {Object.entries(p.branches ?? {}).map(([key, value]) =>
-          fact(key, value === "Unknown" ? t("unknown") : value),
+        {Object.keys(p.branches ?? {}).map(key =>
+          fact(key, profileParivaarLabel(p, key, parivaars, lang), false),
         )}
       </View>
       {p.siblingSummary && (

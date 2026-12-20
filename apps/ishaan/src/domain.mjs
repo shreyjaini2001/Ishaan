@@ -669,6 +669,7 @@ export function updateProfile(state, id, changes) {
     "mother",
     "family",
     "branches",
+    "familyIds",
     "about",
     "photos",
     "biodata",
@@ -827,6 +828,7 @@ export function createCandidate(state, draft) {
       biodata: draft.biodata ?? null,
       formerId: draft.formerId ?? "",
       ...normalizeAdditionalProfileFields(draft),
+      familyIds: draft.familyIds ?? { dada: null, dadi: null, nana: null, nani: null },
       branches: draft.branches ?? {
         dada: draft.family || "Unknown",
         dadi: "Unknown",

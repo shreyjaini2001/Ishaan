@@ -167,6 +167,12 @@ test("v1 migration retains accounts, sessions, grants, IDs, private pings and qu
     store.db.exec(`
       UPDATE pings SET data=json_remove(data,'$.relationDetails','$.recipientRelationDetails');
       UPDATE idempotency SET response=json_remove(response,'$.ping.relationDetails','$.ping.recipientRelationDetails') WHERE operation='sendPing';
+      DROP TABLE catalogue_decisions;
+      DROP TABLE catalogue_submissions;
+      DROP TABLE catalogue_reviewer_audit;
+      DROP TABLE catalogue_reviewers;
+      DROP TABLE parivaar_labels;
+      DROP TABLE parivaar_entries;
       DROP TABLE ping_replies;
       DROP TABLE reply_threads;
       DROP TABLE notification_reads;
