@@ -38,6 +38,7 @@ npm run test:server
 5. Send a template interest to a named candidate or representative. Switch members to compare private candidate exchanges with representative activity. Each side of a candidate pair shares three outgoing pings across all representatives. After the recipient chooses **Interested**, open **Short replies** on that introduction. Each side shares ten text replies per India calendar day, up to 300 Unicode code points each. A decline closes further outreach in this prototype; closing a text conversation applies only to that introduction.
 6. Open **Family circle** and explore Aarav to Ananya. Their path passes through Aarav's mother, her brother, his wife, her sister, and Ananya. Reported links and family-friend introductions are separately opt-in. Add a relative to record an unconfirmed link.
 7. Expand optional family details to add the remaining branches, sibling summaries, children information for previous marriages, or an event candidate code with its event/year. Unknown, unanswered, and zero remain distinct. Change language or reset the local demo in Settings. The seeded community steward has a small local review desk.
+8. Open **Parivaar catalogue** from the desktop sidebar or the mobile header to browse the four example names and spelling suggestions. Choose **Sign in for requests and review** to enter the connected workflow. The preview does not load or change the service's catalogue; approved live entries and private requests appear after connected sign-in. Hindi navigation uses **परिवार सूची**.
 
 ## Implemented boundaries
 

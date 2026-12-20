@@ -4,6 +4,8 @@ This increment adds a controlled Porwad parivaar catalogue to the connected deve
 
 ## Member workflow
 
+The default demo now has a **Parivaar catalogue / परिवार सूची** entry in the desktop sidebar and mobile header. It displays the four example entries and a **Sign in for requests and review** shortcut. The connected workspace uses the same catalogue title. Before this navigation correction, it was labeled **Parivaar names** and accessible only after connected sign-in.
+
 1. Open the localhost app and connect to the local service. Sign in with a fictional account using the displayed development verification code.
 2. Open **Parivaar catalogue** to browse approved names and their Hindi labels, aliases, and identifying context. Search suggestions require an explicit selection.
 3. Submit a missing name or proposed spelling. Include a locality or ancestor qualifier when a broad family name could refer to different groups. Review notes are visible to the submitter and catalogue reviewers; they are not published in the shared catalogue.

@@ -58,6 +58,8 @@ import {
   families,
 } from "./domain.mjs";
 import { ProfileForm } from "./forms";
+import { DemoCatalogue } from "./catalogue-ui";
+import { catalogueTr } from "./catalogue-i18n";
 import { downloadBiodata } from "./media";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
 import { asciiDigits } from "./profile-fields.mjs";
@@ -553,19 +555,24 @@ export default function App({
       </View>
       <View style={{ flex: 1, flexDirection: "row" }}>
         {desktop && (
-          <View
+          <ScrollView
             style={{
               width: 226,
+              flexGrow: 0,
               backgroundColor: C.white,
               borderRightWidth: 1,
               borderColor: C.line,
-              padding: 24,
-              gap: 32,
             }}
+            contentContainerStyle={{
+              flexGrow: 1,
+              padding: 24,
+              gap: 24,
+            }}
+            keyboardShouldPersistTaps="handled"
           >
             <Brand lang={lang} />
             <View style={{ gap: 7 }}>
-              {routes.map(([key, icon]) => (
+              {[...routes, ["catalogue", "family"]].map(([key, icon]) => (
                 <Pressable
                   key={key}
                   accessibilityRole="button"
@@ -588,12 +595,13 @@ export default function App({
                   />
                   <Txt
                     style={{
+                      flex: 1,
                       fontSize: 15,
                       color: route === key ? C.accent : C.muted,
                       fontWeight: route === key ? "600" : "400",
                     }}
                   >
-                    {t(key)}
+                    {key === "catalogue" ? catalogueTr(lang, "title") : t(key)}
                   </Txt>
                 </Pressable>
               ))}
@@ -648,7 +656,7 @@ export default function App({
                 </Txt>
               </View>
             </Pressable>
-          </View>
+          </ScrollView>
         )}
         <View style={{ flex: 1 }}>
           {!desktop && (
@@ -698,6 +706,16 @@ export default function App({
                   label={t("settings")}
                   onPress={() => nav("settings")}
                 />
+              </View>
+              <View style={{ width: "100%", alignItems: "flex-start" }}>
+                <Button
+                  variant={route === "catalogue" ? "soft" : "outline"}
+                  icon="family"
+                  style={{ minHeight: 40 }}
+                  onPress={() => nav("catalogue")}
+                >
+                  {catalogueTr(lang, "title")}
+                </Button>
               </View>
             </View>
           )}
@@ -1604,6 +1622,12 @@ export default function App({
                     />
                   )}
                 </>
+              )}
+              {route === "catalogue" && (
+                <DemoCatalogue
+                  lang={lang}
+                  onConnect={onConnect ? () => onConnect(lang) : undefined}
+                />
               )}
               {route === "settings" && (
                 <>

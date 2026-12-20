@@ -16,6 +16,34 @@ type Page = { items: Submission[]; total: number; offset: number; limit: number 
 type ReviewDraft = { submission: Submission; action: string; entryId: string; name: string; nameHi: string; context: string; note: string };
 const pageSize = 20;
 
+/** Read-only examples for the device preview. This component never contacts the service. */
+export function DemoCatalogue({ lang, onConnect }: { lang: string; onConnect?: () => void }) {
+  const t = (key: string) => catalogueTr(lang, key);
+  const { width } = useWindowDimensions();
+  const [query, setQuery] = useState("");
+  const entries: Entry[] = query.trim() ? suggestParivaars(INITIAL_PARIVAARS, query, 20) : INITIAL_PARIVAARS;
+  return <View style={{ width: "100%", maxWidth: 1120, gap: 20 }}>
+    <Txt accessibilityRole="header" style={ui.title}>{t("title")}</Txt>
+    <View style={ui.wrap}><Pill>{t("demoTitle")}</Pill></View>
+    <Txt style={ui.body}>{t("demoIntroduction")}</Txt>
+    <Field label={t("search")} value={query} maxLength={120} onChangeText={setQuery} />
+    <Txt style={ui.small}>{t("demoSearchHelp")}</Txt>
+    {!entries.length && <Txt accessibilityLiveRegion="polite" style={ui.body}>{t("demoNoMatches")}</Txt>}
+    <View style={[ui.wrap, { alignItems: "flex-start" }]}>
+      {entries.map(entry => <View key={entry.id} style={[ui.card, { width: width >= 900 ? "48%" : "100%", gap: 7 }]}>
+        <Txt accessibilityRole="header" style={ui.h3}>{catalogueLabel(entry, lang)}</Txt>
+        <Txt style={ui.small}>{lang === "hi" ? entry.name : entry.nameHi}</Txt>
+        {!!entry.context && <Txt style={ui.body}>{entry.context}</Txt>}
+        {!!entry.aliases.length && <Txt style={ui.small}>{t("aliases")}: {entry.aliases.join(" · ")}</Txt>}
+      </View>)}
+    </View>
+    {onConnect && <View style={[ui.card, { gap: 12 }]}>
+      <Txt style={ui.body}>{t("demoAccessHelp")}</Txt>
+      <Button onPress={onConnect} style={{ flexDirection: "column", alignItems: "stretch" }}>{t("demoConnect")}</Button>
+    </View>}
+  </View>;
+}
+
 /** An explicit selection links an ID. Merely finding a close spelling never changes a profile. */
 export function ParivaarPicker({ lang, label, value = "Unknown", entryId, entries = INITIAL_PARIVAARS, onChange, style, serviceMode = false, onRequest }: {
   lang: string; label: string; value?: string; entryId?: string | null; entries?: Entry[];
