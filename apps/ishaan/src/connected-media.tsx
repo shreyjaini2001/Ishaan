@@ -423,8 +423,9 @@ export function ConnectedMedia({
                 {managed && (
                   <>
                     <Txt style={ui.small}>{galleryTr(lang, "help")}</Txt>
+                    {category === "family" && <Txt style={ui.small}>{galleryTr(lang, "familyHelp")}</Txt>}
                     <Button variant="outline" disabled={disabled || !!remove || photos.length >= 5} onPress={addPhoto}>
-                      {t("addOnePhoto")} · {galleryTr(lang, category)}
+                      {category === "family" ? galleryTr(lang, "addFamily") : `${t("addOnePhoto")} · ${galleryTr(lang, category)}`}
                     </Button>
                   </>
                 )}

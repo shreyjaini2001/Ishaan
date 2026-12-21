@@ -456,8 +456,8 @@ const strings = {
   ],
   fixFields: ["Please complete or correct", "कृपया भरें या सुधारें"],
   photoRequired: [
-    "Add a personal photo before publishing. Family photos are optional.",
-    "प्रकाशित करने से पहले अपनी तस्वीर जोड़ें। परिवार की तस्वीरें वैकल्पिक हैं।",
+    "Add a personal photo before publishing. Additional personal or family photos are optional.",
+    "प्रकाशित करने से पहले अपनी तस्वीर जोड़ें। अपनी अतिरिक्त तस्वीरें या परिवार की तस्वीरें वैकल्पिक हैं।",
   ],
   required: ["Required", "आवश्यक"],
   years: ["years", "वर्ष"],

@@ -1,6 +1,6 @@
 # Optional family photos and profile completion
 
-The profile editor separates personal photos from optional family photos. A personal photo is required before publication; family photos are optional. A paused preparation can be saved before uploading the required personal photo. An unpublished profile without a portrait uses a neutral placeholder. The first personal photo is the candidate's main photo; a family image never becomes the candidate portrait automatically.
+The profile editor has a required Personal photos section and an optional Family / extra photos section. The dedicated family upload accepts either a family photo or another photo of the candidate. Its category describes the section, not who appears in the image. At least one personal photo is required before publication. A paused preparation can be saved before uploading that photo. An unpublished profile without a portrait uses a neutral placeholder. The first photo in Personal photos is the candidate's main photo; photos in Family / extra photos do not automatically become the portrait or satisfy that requirement.
 
 Members can upload up to five photos in total across both sections, with a 2 MiB limit per JPEG/PNG image. They can add a plain-text caption of up to 160 characters, move photos earlier or later within their section, remove them, and choose a personal photo as the main portrait. A caption does not identify people or create family-network relationships. Existing personal photos retain their category and order when the local service migrates.
 
@@ -24,7 +24,7 @@ Incomplete device drafts can be saved. Creating a complete profile requires the 
 
 | Optional information | Notes |
 | --- | --- |
-| Additional personal photos and family photos | One personal photo is required for publication; all other photos and captions are optional |
+| Additional personal photos and family photos | One personal portrait is required for publication; all other photos and captions are optional. The dedicated family section also accepts another personal photo |
 | Height | Centimetres or feet/inches; unknown can remain blank |
 | Parents' names and Hindi spellings | No fake person record is created for an unknown name |
 | Parivaar affiliations | Unknown allowed for each family branch |
@@ -50,6 +50,8 @@ Publication checks apply to every connected activation route, including approval
 
 ## Verification
 
-Typecheck, all 168 app tests, all 199 server tests, and web/Android/iOS bundle exports passed. Independent security tests cover publication rollback, category limits, metadata validation, role/session changes during requests, and private reads. Independent UI source review covers bilingual labels, precise relatives, image display and publication guidance. The local schema-9 migration was backed up and verified with unchanged table counts and a successful SQLite integrity check.
+The family/extra upload clarification changes bilingual labels and guidance only. Typecheck, all 168 app tests, 13 independently run gallery/publication tests, and web/Android/iOS exports passed. Full server runs encountered intermittent local port/network errors in different tests; all three affected tests passed when rerun individually. No server behavior or stored photo categories changed.
+
+For the initial gallery increment, typecheck, all 168 app tests, all 199 server tests, and web/Android/iOS bundle exports passed. Independent security tests cover publication rollback, category limits, metadata validation, role/session changes during requests, and private reads. Independent UI source review covers bilingual labels, precise relatives, image display and publication guidance. The local schema-9 migration was backed up and verified with unchanged table counts and a successful SQLite integrity check.
 
 Browser control was unavailable for this increment, so visual interaction and physical-device testing are not claimed. Native exports are bundles, not signed installable app releases. Authentication remains the explicitly labeled local development service; this increment does not connect live SMS or production providers.

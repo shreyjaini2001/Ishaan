@@ -168,8 +168,8 @@ const text: Record<string, readonly [string, string]> = {
   manageProfileFiles: ["Manage photos & biodata", "तस्वीरें और बायोडाटा संभालें"],
   profileFiles: ["Photos & biodata", "तस्वीरें और बायोडाटा"],
   connectedPhotoHelp: [
-    "Save a paused profile first, then add a personal photo in Manage photos & biodata before publishing. Family photos are optional. Five photos in total, JPEG or PNG, up to 2 MB each. Only a personal photo can be the main portrait.",
-    "पहले रुकी हुई प्रोफ़ाइल सहेजें, फिर प्रकाशित करने से पहले तस्वीरें और बायोडाटा संभालें में अपनी तस्वीर जोड़ें। परिवार की तस्वीरें वैकल्पिक हैं। कुल ५ तस्वीरें, जेपीईजी या पीएनजी, हर तस्वीर अधिकतम २ एमबी। केवल अपनी तस्वीर मुख्य तस्वीर बन सकती है।",
+    "Save a paused profile first, then add a personal portrait in Manage photos & biodata before publishing. The optional Family / extra photos section accepts a family photo or another photo of yourself. Five photos in total, JPEG or PNG, up to 2 MB each. Your main portrait comes from the Personal photos section.",
+    "पहले रुकी हुई प्रोफ़ाइल सहेजें, फिर प्रकाशित करने से पहले तस्वीरें और बायोडाटा संभालें में मुख्य तस्वीर के लिए अपनी तस्वीर जोड़ें। वैकल्पिक ‘परिवार / अतिरिक्त तस्वीरें’ भाग में परिवार की या अपनी एक और तस्वीर जोड़ सकते हैं। कुल ५ तस्वीरें, जेपीईजी या पीएनजी, हर तस्वीर अधिकतम २ एमबी। मुख्य तस्वीर ‘अपनी तस्वीरें’ भाग से चुनी जाती है।",
   ],
   addOnePhoto: ["Add a photo", "एक तस्वीर जोड़ें"],
   galleryPhoto: ["Photo", "तस्वीर"],
@@ -257,8 +257,8 @@ const text: Record<string, readonly [string, string]> = {
   review: ["Review & save", "समीक्षा और सहेजें"],
   photo: ["Personal profile photo", "प्रोफ़ाइल के लिए अपनी तस्वीर"],
   photoRequired: [
-    "Add a personal photo after saving, before publishing. Family photos are optional.",
-    "सहेजने के बाद, प्रकाशित करने से पहले अपनी तस्वीर जोड़ें। परिवार की तस्वीरें वैकल्पिक हैं।",
+    "Add a personal photo after saving, before publishing. Additional personal or family photos are optional.",
+    "सहेजने के बाद, प्रकाशित करने से पहले अपनी तस्वीर जोड़ें। अपनी अतिरिक्त तस्वीरें या परिवार की तस्वीरें वैकल्पिक हैं।",
   ],
   retryMessage: [
     "Please retry. Your previous information is still on this screen.",

@@ -1,7 +1,7 @@
 import { formatNumber } from "./display.mjs";
 const copy: Record<string, [string, string]> = {
   essentials: ["Required to publish", "प्रकाशित करने के लिए आवश्यक"],
-  essentialsHelp: ["Name, date of birth (age 18–100), gender, marital status, current city, education, work category, Porwad Samaj, a named preferred contact, verified mobile and a personal photo are required to publish. Family photos and other details are optional.", "प्रकाशित करने के लिए नाम, जन्म तिथि (आयु १८–१००), लिंग, वैवाहिक स्थिति, वर्तमान शहर, शिक्षा, कार्य श्रेणी, पोरवाड़ समाज, नाम सहित पसंदीदा संपर्क, सत्यापित मोबाइल और अपनी तस्वीर आवश्यक हैं। परिवार की तस्वीरें और बाकी विवरण वैकल्पिक हैं।"],
+  essentialsHelp: ["Name, date of birth (age 18–100), gender, marital status, current city, education, work category, Porwad Samaj, a named preferred contact, verified mobile and a personal photo are required to publish. Additional photos and other details are optional.", "प्रकाशित करने के लिए नाम, जन्म तिथि (आयु १८–१००), लिंग, वैवाहिक स्थिति, वर्तमान शहर, शिक्षा, कार्य श्रेणी, पोरवाड़ समाज, नाम सहित पसंदीदा संपर्क, सत्यापित मोबाइल और अपनी तस्वीर आवश्यक हैं। अतिरिक्त तस्वीरें और बाकी विवरण वैकल्पिक हैं।"],
   required: ["required", "आवश्यक"], optional: ["optional", "वैकल्पिक"],
   names: ["Hindi names (optional)", "हिन्दी नाम (वैकल्पिक)"], nameHi: ["Candidate’s name in Hindi", "उम्मीदवार का नाम हिन्दी में"], fatherHi: ["Father’s name in Hindi", "पिता का नाम हिन्दी में"], motherHi: ["Mother’s name in Hindi", "माता का नाम हिन्दी में"],
   namesHelp: ["Enter the spelling you use. These display names do not change anyone’s account identity.", "अपनी पसंद की वर्तनी दर्ज करें। इन नामों से किसी के खाते की पहचान नहीं बदलेगी।"],
