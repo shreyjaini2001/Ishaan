@@ -1,5 +1,6 @@
 /** Profile input helpers shared by web, native forms and the API. No account permissions live here. */
 import { normalizeProfileExtras, profileExtrasInput, validateProfileExtras } from "./profile-extras.mjs";
+import { normalizeProfileDetails, profileDetailsInput, validateProfileDetails } from "./profile-details.mjs";
 export const siblingCountKeys = [
   "brothersMarried",
   "brothersUnmarried",
@@ -82,7 +83,7 @@ export function validateAdditionalProfileFields(
   draft,
   { requireContact = true } = {},
 ) {
-  const errors = [...validateProfileExtras(profileExtrasInput(draft)).errors];
+  const errors = [...validateProfileExtras(profileExtrasInput(draft)).errors, ...validateProfileDetails(profileDetailsInput(draft)).errors];
   if (text(draft.workCity).length > 120) errors.push("workCity");
   const summary = draft.siblingSummary ?? {};
   for (const key of siblingCountKeys) {
@@ -171,6 +172,7 @@ export function normalizeAdditionalProfileFields(draft) {
     event = draft.eventId;
   return {
     ...normalizeProfileExtras(profileExtrasInput(draft)),
+    ...normalizeProfileDetails(profileDetailsInput(draft)),
     workCity: text(draft.workCity),
     siblingSummary: Object.fromEntries(
       siblingCountKeys.map((key) => [

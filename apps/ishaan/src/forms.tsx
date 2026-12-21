@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { View, Pressable, useWindowDimensions } from "react-native";
-import { C, ui, Txt, Field, Select, Button, Pill, Portrait, Check } from "./ui";
+import { View, useWindowDimensions } from "react-native";
+import { C, ui, Txt, Field, Select, Button, Pill, Check } from "./ui";
 import { tr, relationshipLabel } from "./i18n";
 import { displayText, formatNumber, formatPhone } from "./display.mjs";
 import { connectedTr } from "./connected-i18n";
@@ -12,6 +12,11 @@ import { pickBiodata, pickPhotos } from "./media";
 import { emptyProfileExtras } from "./profile-extras.mjs";
 import { ProfileExtrasEditor, ProfileExtrasSummary } from "./profile-extras-ui";
 import { profileExtraFieldLabel } from "./profile-extras-i18n";
+import { emptyProfileDetails, profileDetailsInput, normalizeProfileDetails, validateProfileDetails } from "./profile-details.mjs";
+import { candidateDisplayName, ProfileDetailsEditor, ProfileDetailsSummary } from "./profile-details-ui";
+import { profileDetailFieldLabel, profileDetailsTr } from "./profile-details-i18n";
+import { createGalleryPhoto, galleryProfileFields, normalizePhotoGallery, validatePhotoGallery } from "./gallery.mjs";
+import { galleryFieldLabel, ProfileGallery, ProfilePortrait } from "./gallery-ui";
 import {
   siblingCountKeys,
   contactRelations,
@@ -23,6 +28,7 @@ import {
 } from "./profile-fields.mjs";
 export const blankDraft = () => ({
   ...emptyProfileExtras(),
+  ...emptyProfileDetails(),
   name: "",
   dob: "",
   gender: "",
@@ -49,6 +55,7 @@ export const blankDraft = () => ({
   verified: false,
   emailVerified: false,
   photos: [],
+  photoGallery: [],
   primaryDemo: false,
   variant: 1,
   biodata: null,
@@ -87,6 +94,10 @@ export function ProfileForm({
       ? {
           ...blankDraft(),
           ...initial,
+          birthDetails: { ...emptyProfileDetails().birthDetails, ...initial.birthDetails },
+          communityDetails: { ...emptyProfileDetails().communityDetails, ...initial.communityDetails },
+          photoGallery: normalizePhotoGallery(initial),
+          photos: normalizePhotoGallery(initial).filter((photo: any) => photo.category === "personal").map((photo: any) => photo.uri),
           height: String(initial.height ?? ""),
           branches: { ...blankDraft().branches, ...initial.branches },
           familyIds: Object.hasOwn(initial, "familyIds") ? { ...initial.familyIds } : undefined,
@@ -113,10 +124,10 @@ export function ProfileForm({
                   !initial.contacts.some((c: any) => c.preferred)),
             }),
           ),
-          primaryDemo: serviceMode || (initial.primaryDemo ?? !initial.photos?.length),
+          primaryDemo: !serviceMode && initial.primaryDemo === true,
           verified: editing || initial.verified,
         }
-      : { ...blankDraft(), primaryDemo: serviceMode },
+      : blankDraft(),
   );
   const [step, setStep] = useState(0),
     [code, setCode] = useState(""),
@@ -155,7 +166,7 @@ export function ProfileForm({
       familyIds: { ...previous.familyIds, [branch]: id },
     }));
   const portrait = (width: number, height: number) => connectedPortrait?.(width, height) ?? (
-    <Portrait width={width} height={height} variant={draft.variant} uri={draft.photos?.[0]} />
+    <ProfilePortrait lang={lang} width={width} height={height} variant={draft.variant} primaryDemo={draft.primaryDemo} uri={draft.photos?.[0]} />
   );
   const applyReviewedBiodata = (values: { city?: string; height?: string }) => {
     setDraft((previous: any) => ({ ...previous, ...values }));
@@ -169,17 +180,24 @@ export function ProfileForm({
         ...new Set([
           ...validateDraft(draft, {
             skipVerification: serviceMode || (editing && !canEditIdentity),
+            requirePhoto: !serviceMode && (!editing || draft.status === "active"),
           }),
           ...validateAdditionalProfileFields(draft),
+          ...validateProfileDetails(profileDetailsInput(draft)).errors,
+          ...(!serviceMode ? validatePhotoGallery(draft.photoGallery).errors : []),
         ]),
       ];
     } catch {
       problems = ["dob"];
     }
     setErrors(problems);
-    if (problems.length) return;
+    if (problems.length) {
+      if (problems.some(field => profileDetailFieldLabel(lang, field) || profileExtraFieldLabel(lang, field))) { setOptionalOpen(true); setStep(1); }
+      else if (problems.some(field => field === "photo" || galleryFieldLabel(lang, field))) setStep(0);
+      return;
+    }
     if (!saving)
-      onSave({ ...draft, ...normalizeAdditionalProfileFields(draft) });
+      onSave({ ...draft, ...normalizeAdditionalProfileFields(draft), ...normalizeProfileDetails(profileDetailsInput(draft)), ...(!serviceMode ? galleryProfileFields(draft.photoGallery) : {}) });
   };
   const setImperialValue = (key: string, value: string) => {
     const next = { ...imperial, [key]: asciiDigits(value) };
@@ -213,7 +231,8 @@ export function ProfileForm({
       },
     ]);
   };
-  const upload = async (kind: string) => {
+  const setGallery = (gallery: any[]) => setDraft((previous: any) => ({ ...previous, photoGallery: gallery, photos: gallery.filter(photo => photo.category === "personal").map(photo => photo.uri) }));
+  const upload = async (kind: string, category = "personal") => {
     setBusy(true);
     try {
       if (kind === "pdf") {
@@ -221,12 +240,12 @@ export function ProfileForm({
         if (result) set("biodata", result);
       } else {
         const result = await pickPhotos();
-        const remaining = Math.max(0, 5 - (draft.photos?.length ?? 0));
+        const remaining = Math.max(0, 5 - draft.photoGallery.length);
         if (result.length > remaining) {
           notify(t("photoSelectionLimit").replace("{remaining}", formatNumber(remaining, lang)));
           return;
         }
-        if (result.length) set("photos", [...(draft.photos ?? []), ...result]);
+        if (result.length) setGallery([...draft.photoGallery, ...result.map(uri => createGalleryPhoto(uri, category))]);
       }
     } catch (error: any) {
       const code = error?.code ?? error?.message;
@@ -249,6 +268,7 @@ export function ProfileForm({
           {t(serviceMode ? "serviceFormHelp" : "previewDetail")}
         </Txt>
       </View>
+      <View style={{ gap: 8 }}><Txt style={ui.label}>{profileDetailsTr(lang, "essentials")}</Txt><Txt style={ui.small}>{profileDetailsTr(lang, "essentialsHelp")}</Txt></View>
       {step === 0 && (
         <>
           {biodataPreview && (
@@ -262,70 +282,10 @@ export function ProfileForm({
               saving={saving}
             />
           )}
-          <View
-            style={[ui.row, { alignItems: "flex-start", flexWrap: "wrap" }]}
-          >
-            {portrait(100, 120)}
-            <View style={{ gap: 9, flex: 1, minWidth: 190 }}>
-              <Txt style={ui.h3}>{t("photo")}</Txt>
-              <View style={ui.wrap}>
-                {!serviceMode && (
-                  <Button
-                    variant="outline"
-                    onPress={() => upload("photo")}
-                    disabled={busy || draft.photos.length >= 5}
-                  >
-                    {t("uploadPhoto")}
-                  </Button>
-                )}
-                {!connectedPortrait && (
-                  <Button
-                    variant="soft"
-                    onPress={() => {
-                      set("primaryDemo", true);
-                      set("variant", (draft.variant + 1) % 6);
-                    }}
-                  >
-                    {t("demoPortrait")}
-                  </Button>
-                )}
-              </View>
-              <Txt style={ui.small}>{t("photoHelp")}</Txt>
-              {!connectedPortrait && (
-                <Txt style={ui.small}>
-                  {draft.photos.length
-                    ? `${formatNumber(draft.photos.length, lang)} / ${formatNumber(5, lang)} ${t("gallery")}`
-                    : serviceMode
-                      ? t("servicePhoto")
-                      : draft.primaryDemo
-                        ? t("sampleLabel")
-                        : t("photoRequired")}
-                </Txt>
-              )}
-              {!serviceMode && draft.photos.length > 0 && (
-                <View style={ui.wrap}>
-                  {draft.photos.map((photo: string, i: number) => (
-                    <Pressable
-                      key={i}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t("choosePrimaryPhoto")} ${formatNumber(i + 1, lang)}`}
-                      accessibilityState={{ selected: i === 0 }}
-                      onPress={() =>
-                        set("photos", [
-                          photo,
-                          ...draft.photos.filter(
-                            (_: any, j: number) => j !== i,
-                          ),
-                        ])
-                      }
-                    >
-                      <Portrait uri={photo} width={40} height={48} />
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-            </View>
-          </View>
+          {serviceMode ? <View style={{ gap: 10 }}>{portrait(100, 120)}<Txt style={ui.small}>{t(connectedPortrait ? initial?.primaryDemo === true && !initial?.primaryPhotoId ? "sampleLabel" : "mainPhoto" : "servicePhoto")}</Txt><Txt style={ui.small}>{t("connectedPhotoHelp")}</Txt></View> : <>
+            <ProfileGallery profile={draft} lang={lang} onChange={setGallery} onAdd={(category: string) => upload("photo", category)} busy={busy} />
+            {draft.primaryDemo === true && !draft.photos.length && <View style={{ gap: 8 }}>{portrait(100, 120)}<Txt style={ui.small}>{t("sampleLabel")}</Txt></View>}
+          </>}
           {!serviceMode && (
             <>
               <Button
@@ -342,14 +302,14 @@ export function ProfileForm({
           <View style={[ui.wrap, { columnGap: 22, rowGap: 18 }]}>
             <Field
               style={fieldStyle}
-              label={t("name")}
+              label={`${t("name") } · ${profileDetailsTr(lang, "required")}`}
               value={draft.name}
               onChangeText={(v: string) => set("name", v)}
               error={errors.includes("name")}
             />
             <Field
               style={fieldStyle}
-              label={t("dob")}
+              label={`${t("dob") } · ${profileDetailsTr(lang, "required")}`}
               placeholder="1998-06-15"
               value={draft.dob}
               onChangeText={(v: string) => set("dob", v)}
@@ -357,14 +317,14 @@ export function ProfileForm({
             />
             <Select
               style={fieldStyle}
-              label={t("candidateGender")}
+              label={`${t("candidateGender") } · ${profileDetailsTr(lang, "required")}`}
               value={draft.gender}
               options={choices(["female", "male"])}
               onChange={(v: string) => set("gender", v)}
             />
             <Select
               style={fieldStyle}
-              label={t("marital")}
+              label={`${t("marital") } · ${profileDetailsTr(lang, "required")}`}
               value={draft.marital}
               options={choices(["never", "divorced", "widowed"])}
               onChange={(v: string) => set("marital", v)}
@@ -419,7 +379,7 @@ export function ProfileForm({
             </View>
             <View style={[fieldStyle, { gap: 10 }]}>
               <Select
-                label={t("currentCity")}
+                label={`${t("currentCity") } · ${profileDetailsTr(lang, "required")}`}
                 value={otherCity ? "__other" : draft.city}
                 options={[
                   { value: "", label: t("chooseAnswer") },
@@ -448,17 +408,18 @@ export function ProfileForm({
         <View style={[ui.wrap, { columnGap: 22, rowGap: 18 }]}>
           <Field
             style={fieldStyle}
-            label={t("education")}
+            label={`${t("education") } · ${profileDetailsTr(lang, "required")}`}
             value={draft.education}
             onChangeText={(v: string) => set("education", v)}
           />
           <Select
             style={fieldStyle}
-            label={t("work")}
+            label={`${t("work") } · ${profileDetailsTr(lang, "required")}`}
             value={draft.work}
             options={choices([
               "employed",
               "business",
+              "freelance",
               "studying",
               "homemaker",
               "notWorking",
@@ -524,6 +485,7 @@ export function ProfileForm({
           {optionalOpen && (
             <>
               <ProfileExtrasEditor lang={lang} draft={draft} errors={errors} onChange={set} />
+              <ProfileDetailsEditor lang={lang} draft={draft} errors={errors} onChange={set} />
               {["dadi", "nana", "nani"].map((branch) => (
                 <ParivaarPicker
                   key={branch}
@@ -681,7 +643,7 @@ export function ProfileForm({
                 <>
                   <Txt style={ui.body}>{t("verifyHelp")}</Txt>
                   <Field
-                    label={t("verificationPhone")}
+                    label={`${t("verificationPhone") } · ${profileDetailsTr(lang, "required")}`}
                     value={draft.phone}
                     keyboardType="phone-pad"
                     placeholder="+91 00000 00000"
@@ -769,7 +731,7 @@ export function ProfileForm({
               <View style={[ui.wrap, { columnGap: 22, rowGap: 16 }]}>
                 <Field
                   style={fieldStyle}
-                  label={t("contactName")}
+                  label={`${t("contactName") } · ${profileDetailsTr(lang, "required")}`}
                   value={contact.name}
                   maxLength={120}
                   onChangeText={(v: string) => editContact(index, "name", v)}
@@ -777,7 +739,7 @@ export function ProfileForm({
                 />
                 <Select
                   style={fieldStyle}
-                  label={t("contactRelation")}
+                  label={`${t("contactRelation") } · ${profileDetailsTr(lang, "required")}`}
                   value={contact.relation}
                   options={choices(contactRelations)}
                   onChange={(v: string) => editContact(index, "relation", v)}
@@ -797,7 +759,7 @@ export function ProfileForm({
                 )}
                 <Field
                   style={fieldStyle}
-                  label={t("contactPhone")}
+                  label={`${t("contactPhone") } · ${profileDetailsTr(lang, "required")}`}
                   value={contact.phone}
                   keyboardType="phone-pad"
                   onChangeText={(v: string) => editContact(index, "phone", v)}
@@ -855,16 +817,17 @@ export function ProfileForm({
           <View style={ui.row}>
             {portrait(70, 85)}
             <View style={{ flex: 1 }}>
-              <Txt style={ui.h2}>{displayText(draft.name, lang) || t("name")}</Txt>
+              <Txt style={ui.h2}>{candidateDisplayName(draft, lang) || t("name")}</Txt>
               <Txt style={ui.body}>
                 {[draft.city, draft.job].filter(Boolean).map((value) => displayText(value, lang)).join(" · ")}
               </Txt>
               <Txt style={ui.label}>
-                {displayText(draft.father, lang) || t("unknown")} · {displayText(draft.mother, lang) || t("unknown")}
+                {candidateDisplayName(draft, lang, "father") || t("unknown")} · {candidateDisplayName(draft, lang, "mother") || t("unknown")}
               </Txt>
             </View>
           </View>
           <ProfileExtrasSummary profile={draft} lang={lang} includeSocialText />
+          <ProfileDetailsSummary profile={draft} lang={lang} />
           <Txt style={ui.body}>{t("accessBody")}</Txt>
           <Txt style={ui.small}>{t("accessPrivacy")}</Txt>
           <View
@@ -903,7 +866,7 @@ export function ProfileForm({
       )}
       {errors.length > 0 && (
         <Txt accessibilityRole="alert" style={{ color: C.error }}>
-          {t("fixFields")}: {errors.map((e) => profileExtraFieldLabel(lang, e) ?? t(e)).join(", ")}
+          {t("fixFields")}: {errors.map((e) => e === "photo" ? t("photoRequired") : profileExtraFieldLabel(lang, e) ?? profileDetailFieldLabel(lang, e) ?? galleryFieldLabel(lang, e) ?? t(e)).join(", ")}
         </Txt>
       )}
       <View

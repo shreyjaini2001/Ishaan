@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { fail, object, oneOf } from "./validation.mjs";
 
 import { PHOTO_MAX_BYTES, BIODATA_MAX_BYTES } from "../src/media-limits.mjs";
+import { normalizePhotoCaption } from "../src/gallery.mjs";
 export const MAX_MEDIA_JSON_BYTES = 4 * Math.ceil(BIODATA_MAX_BYTES / 3) + 1024;
 
 function decode(data, maxBytes) {
@@ -26,10 +27,24 @@ export function biodataPreviewInput(input) {
 }
 
 export function mediaUploadInput(input) {
-  object(input, ["kind", "data"]);
+  object(input, ["kind", "data", "category", "caption"]);
   const kind = oneOf(input.kind, ["photo", "biodata"], "kind");
+  const metadata = mediaMetadata(kind, Object.fromEntries(["category", "caption"].filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]])));
   const bytes = kind === "photo" ? decode(input.data, PHOTO_MAX_BYTES) : biodataBytes(input.data);
-  return { kind, bytes };
+  return { kind, bytes, metadata };
+}
+
+export function mediaMetadata(kind, input = {}) {
+  object(input, ["category", "caption"]);
+  oneOf(kind, ["photo", "biodata"], "kind");
+  if (kind === "biodata") {
+    if (Object.keys(input).length) fail(400, "validation", Object.keys(input));
+    return { category: null, caption: "" };
+  }
+  const category = oneOf(input.category === undefined ? "personal" : input.category, ["personal", "family"], "category");
+  let caption;
+  try { caption = normalizePhotoCaption(input.caption); } catch { fail(400, "validation", ["caption"]); }
+  return { category, caption };
 }
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);

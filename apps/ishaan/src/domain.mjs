@@ -6,9 +6,20 @@ import {
 } from "./profile-fields.mjs";
 import { displayText } from "./display.mjs";
 import { normalizeProfileExtras, profileExtrasInput, safeProfileExtras } from "./profile-extras.mjs";
+import { PROFILE_DETAIL_KEYS, normalizeProfileDetails, profileDetailsInput, safeProfileDetails, workCategories } from "./profile-details.mjs";
+import { galleryProfileFields, normalizePhotoGallery } from "./gallery.mjs";
 export const SCHEMA_VERSION = 2;
 export const preferredContact = (profile) =>
   profile?.contacts?.find((c) => c.preferred) ?? profile?.contacts?.[0] ?? null;
+const safeGalleryFields = profile => galleryProfileFields(normalizePhotoGallery(profile));
+function galleryWriteFields(profile) {
+  if (profile.photoGallery !== undefined) return galleryProfileFields(profile.photoGallery);
+  if (profile.photos !== undefined) {
+    if (!Array.isArray(profile.photos)) throw Object.assign(new Error("validation"), { fields: ["photos"] });
+    return galleryProfileFields(profile.photos.map((uri, index) => ({ id: `legacy_photo_${index}`, uri, category: "personal", caption: "" })));
+  }
+  return galleryProfileFields([]);
+}
 export const families = ["Baraslay", "Sattu", "Balkhad", "Nanaji"];
 export const cities = ["Pune", "Indore", "Bengaluru", "Ahmedabad", "Mumbai"];
 export const normalize = (value) =>
@@ -380,6 +391,8 @@ export function createInitialState() {
     representedCandidateId: "ISH-1001",
     profiles: profiles.map((p) => ({
       ...p,
+      primaryDemo: true,
+      ...safeGalleryFields(p),
       ...normalizeAdditionalProfileFields({
         ...p,
         contacts: p.contacts.map((c, i) => ({ ...c, preferred: i === 0 })),
@@ -426,7 +439,7 @@ export function migrateState(saved) {
     !Array.isArray(saved.pings)
   )
     throw new Error("incompatible");
-  if (saved.version === SCHEMA_VERSION) return { ...saved, profiles: saved.profiles.map(profile => ({ ...profile, ...safeProfileExtras(profile) })) };
+  if (saved.version === SCHEMA_VERSION) return { ...saved, profiles: saved.profiles.map(profile => ({ ...profile, ...safeProfileExtras(profile), ...safeProfileDetails(profile), ...safeGalleryFields(profile) })) };
   return {
     ...saved,
     version: SCHEMA_VERSION,
@@ -438,7 +451,8 @@ export function migrateState(saved) {
       }));
       return {
         ...publicProfile,
-        ...normalizeAdditionalProfileFields({ ...publicProfile, ...safeProfileExtras(publicProfile), contacts }),
+        ...safeGalleryFields(publicProfile),
+        ...normalizeAdditionalProfileFields({ ...publicProfile, ...safeProfileExtras(publicProfile), ...safeProfileDetails(publicProfile), contacts }),
       };
     }),
   };
@@ -673,6 +687,8 @@ export function updateProfile(state, id, changes) {
     "familyIds",
     "about",
     "photos",
+    "photoGallery",
+    "primaryDemo",
     "biodata",
     "formerId",
     "variant",
@@ -684,6 +700,7 @@ export function updateProfile(state, id, changes) {
     "socialLinks",
     "parentWork",
     "familyBusiness",
+    ...PROFILE_DETAIL_KEYS,
   ];
   const safe = Object.fromEntries(
     keys
@@ -692,13 +709,17 @@ export function updateProfile(state, id, changes) {
   );
   const previous = state.profiles.find((p) => p.id === id);
   if (!previous) throw new Error("invalid");
+  if (safe.primaryDemo !== undefined && typeof safe.primaryDemo !== "boolean") throw new Error("primaryDemo");
+  const gallery = safe.photoGallery !== undefined || safe.photos !== undefined ? galleryWriteFields(safe) : safeGalleryFields(previous);
   const merged = {
     ...previous,
     ...safe,
+    ...gallery,
     ...normalizeProfileExtras(profileExtrasInput(safe), previous),
-    primaryDemo: !(safe.photos ?? previous.photos)?.length,
+    ...normalizeProfileDetails(profileDetailsInput(safe), previous),
+    primaryDemo: safe.primaryDemo === undefined ? previous.primaryDemo === true : safe.primaryDemo,
   };
-  const errors = validateDraft(merged, { skipVerification: true });
+  const errors = validateDraft(merged, { skipVerification: true, requirePhoto: (status ?? merged.status) === "active" });
   if (errors.length) throw new Error(errors.join(","));
   const normalized = normalizeAdditionalProfileFields(merged);
   let identity = {};
@@ -730,6 +751,8 @@ export function updateProfile(state, id, changes) {
             ...p,
             ...safe,
             ...normalized,
+            ...gallery,
+            primaryDemo: merged.primaryDemo,
             ...(status ? { status } : {}),
             updatedAt: new Date().toISOString().slice(0, 10),
           }
@@ -745,8 +768,13 @@ export function updateProfile(state, id, changes) {
     ),
   };
 }
-export function validateDraft(draft, { skipVerification = false } = {}) {
+export function validateDraft(draft, { skipVerification = false, requirePhoto = true } = {}) {
   const errors = [];
+  let gallery;
+  try { gallery = galleryWriteFields(draft); } catch (error) { errors.push(...(error.fields ?? ["photoGallery"])); }
+  // Explicit illustrations belong to the fictional preview only. The connected
+  // service checks its stored personal-photo records before publication.
+  if (requirePhoto && draft.primaryDemo !== true && !gallery?.photos.length) errors.push("photo");
   for (const key of [
     "name",
     "dob",
@@ -781,22 +809,11 @@ export function validateDraft(draft, { skipVerification = false } = {}) {
     errors.push("email");
   if (!skipVerification && draft.email && !draft.emailVerified)
     errors.push("emailVerify");
-  if (!draft.primaryDemo && !draft.photos?.length) errors.push("photo");
   if (!skipVerification && !draft.verified) errors.push("verify");
   if (!["female", "male"].includes(draft.gender)) errors.push("gender");
   if (!["never", "divorced", "widowed"].includes(draft.marital))
     errors.push("marital");
-  if (
-    ![
-      "employed",
-      "business",
-      "studying",
-      "homemaker",
-      "notWorking",
-      "unknown",
-      "other",
-    ].includes(draft.work)
-  )
+  if (!workCategories.includes(draft.work))
     errors.push("work");
   if (
     draft.height &&
@@ -829,7 +846,8 @@ export function createCandidate(state, draft) {
       marital: draft.marital,
       father: draft.father || "Unknown",
       mother: draft.mother || "Unknown",
-      photos: draft.photos ?? [],
+      ...galleryWriteFields(draft),
+      primaryDemo: draft.primaryDemo === true,
       biodata: draft.biodata ?? null,
       formerId: draft.formerId ?? "",
       ...normalizeAdditionalProfileFields(draft),
@@ -1056,6 +1074,9 @@ export function parseQuery(query) {
   if (/business|व्यवसाय/.test(q)) {
     filters.work = "business";
     recognized.push("business");
+  } else if (/\bfreelanc(?:e|er|ing)\b|फ्रीलांस|फ्रीलांसर/.test(q)) {
+    filters.work = "freelance";
+    recognized.push("freelance");
   }
   for (const f of families)
     if (q.includes(normalize(f)) || q.includes(normalize(displayText(f, "hi")))) {
@@ -1068,6 +1089,7 @@ export function parseQuery(query) {
     );
   // This is deliberately a finite demo parser, not a language model. Preserve unparsed words for transparency.
   const remainder = q
+    .replace(/\bfreelanc(?:e|er|ing)\b|फ्रीलांसर|फ्रीलांस/g, " ")
     .replace(/\d{2}\s*(?:-|–|to|से)\s*\d{2}/g, " ")
     .replace(
       /\b(show|find|me|profiles?|in|aged?|age|between|and|from|please|women|woman|girls?|female|men|man|boys?|male|who|are|is|with|working|as|years?|old|never|married|divorced|business)\b/g,
@@ -1120,6 +1142,7 @@ export function searchProfiles(state, filters = {}, text = "") {
           asciiDigits(
             [
               p.name,
+              p.nameHi,
               p.id,
               p.formerId,
               p.eventId?.code,
@@ -1127,6 +1150,8 @@ export function searchProfiles(state, filters = {}, text = "") {
               p.eventId?.year,
               p.father,
               p.mother,
+              p.fatherHi,
+              p.motherHi,
               p.job,
               p.education,
             ].map((value) => `${value ?? ""} ${displayText(value, "hi")}`).join(" "),

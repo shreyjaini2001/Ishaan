@@ -31,6 +31,9 @@ import { ageAt } from "./domain.mjs";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
 import { ageFilterOptions, heightFilterOptions, setFilterBound } from "./filter-options.mjs";
 import { ProfileExtrasDetails } from "./profile-extras-ui";
+import { candidateDisplayName, ProfileDetailsSummary } from "./profile-details-ui";
+import { profileDetailFieldLabel } from "./profile-details-i18n";
+import { galleryFieldLabel } from "./gallery-ui";
 import { profileExtraFieldLabel } from "./profile-extras-i18n";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
@@ -291,7 +294,7 @@ export default function ConnectedApp({
             {t("fixFields")}:{" "}
             {state.error.fields
               .map((field: string) => {
-                const extraLabel = profileExtraFieldLabel(lang, field);
+                const extraLabel = profileExtraFieldLabel(lang, field) ?? profileDetailFieldLabel(lang, field) ?? galleryFieldLabel(lang, field);
                 if (extraLabel) return extraLabel;
                 const key =
                   field.split(".").find((part) => !/^\d+$/.test(part)) ??
@@ -336,13 +339,14 @@ export default function ConnectedApp({
       >
         <View style={[ui.row, { alignItems: "flex-start", gap: 16 }]}>
           <ConnectedPortrait
+            lang={lang}
             session={session}
             scope={mediaScope}
             profile={profile}
             fileId={profile.primaryPhotoId}
             width={width < 500 ? 90 : 114}
             height={width < 500 ? 112 : 140}
-            label={`${d(profile.name)} · ${t(profile.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
+            label={`${candidateDisplayName(profile, lang)} · ${t(profile.primaryPhotoId ? "mainPhoto" : profile.primaryDemo === true ? "sampleLabel" : "servicePhoto")}`}
           />
           <View style={{ flex: 1, gap: 5 }}>
             <Txt style={ui.small}>
@@ -350,7 +354,7 @@ export default function ConnectedApp({
               {managed ? ` · ${t(profile.status)}` : ""}
             </Txt>
             <Txt accessibilityRole="header" style={ui.h2}>
-              {d(profile.name)}
+              {candidateDisplayName(profile, lang)}
             </Txt>
             <Txt style={ui.label}>
               {[
@@ -364,10 +368,10 @@ export default function ConnectedApp({
                 .join(" · ")}
             </Txt>
             <Txt style={ui.small}>
-              {t("father")}: {d(profile.father) || t("unknown")}
+              {t("father")}: {candidateDisplayName(profile, lang, "father") || t("unknown")}
             </Txt>
             <Txt style={ui.small}>
-              {t("mother")}: {d(profile.mother) || t("unknown")}
+              {t("mother")}: {candidateDisplayName(profile, lang, "mother") || t("unknown")}
             </Txt>
             <Txt style={ui.label}>
               {d(profile.job) || t(profile.work)} ·{" "}
@@ -425,7 +429,7 @@ export default function ConnectedApp({
           )}
           {managed?.permissions.publish && (
             <Button
-              disabled={busy}
+              disabled={busy || (profile.status !== "active" && !profile.primaryPhotoId && profile.primaryDemo !== true)}
               onPress={() =>
                 run(
                   () =>
@@ -441,6 +445,7 @@ export default function ConnectedApp({
             </Button>
           )}
         </View>
+        {managed?.permissions.publish && profile.status !== "active" && !profile.primaryPhotoId && profile.primaryDemo !== true && <Txt style={ui.small}>{t("addPersonalBeforePublish")}</Txt>}
         {managed && (
           <Txt style={ui.small}>
             {relationshipLabel(
@@ -493,7 +498,7 @@ export default function ConnectedApp({
                     setGrantLevels({ ...grantLevels, [grant.id]: v })
                   }
                 />
-                {target.profile.status === "paused" && (
+                {target.profile.status === "paused" && (!!target.profile.primaryPhotoId || target.profile.primaryDemo === true) && (
                   <Check
                     label={t("publishWithApproval")}
                     value={!!publishWithGrant[grant.id]}
@@ -505,6 +510,7 @@ export default function ConnectedApp({
                     }
                   />
                 )}
+                {target.profile.status === "paused" && !target.profile.primaryPhotoId && target.profile.primaryDemo !== true && <Txt style={ui.small}>{t("addPersonalBeforePublish")}</Txt>}
                 <View style={ui.wrap}>
                   <Button
                     disabled={busy}
@@ -1161,6 +1167,7 @@ export default function ConnectedApp({
             [
               "employed",
               "business",
+              "freelance",
               "studying",
               "homemaker",
               "notWorking",
@@ -1234,16 +1241,17 @@ export default function ConnectedApp({
               setTab("catalogue");
               setNotice(catalogueTr(lang, "savedDraft"));
             } : undefined}
-            connectedPortrait={formProfile?.primaryPhotoId
+            connectedPortrait={formProfile?.primaryPhotoId || formProfile?.primaryDemo === true
               ? (width: number, height: number) => (
                   <ConnectedPortrait
+            lang={lang}
                     session={session}
                     scope={mediaScope}
                     profile={formProfile}
                     fileId={formProfile.primaryPhotoId}
                     width={width}
                     height={height}
-                    label={`${d(formProfile.name)} · ${t("mainPhoto")}`}
+                    label={`${candidateDisplayName(formProfile, lang)} · ${t(formProfile.primaryPhotoId ? "mainPhoto" : "sampleLabel")}`}
                   />
                 )
               : undefined}
@@ -1347,7 +1355,7 @@ export default function ConnectedApp({
       </Sheet>
       <Sheet
         visible={isMember && !!state.detail}
-        title={d(state.detail?.profile.name) || t("viewProfile")}
+        title={candidateDisplayName(state.detail?.profile, lang) || t("viewProfile")}
         onClose={() => session.closeDetail()}
       >
         {isMember && state.detail && (
@@ -1494,21 +1502,22 @@ function ProfileDetails({ profile: p, lang, session, scope, parivaars }: any) {
     <View style={{ gap: 20 }}>
       <View style={[ui.row, { alignItems: "flex-start", flexWrap: "wrap" }]}>
         <ConnectedPortrait
+            lang={lang}
           session={session}
           scope={scope}
           profile={p}
           fileId={p.primaryPhotoId}
           width={130}
           height={160}
-          label={`${d(p.name)} · ${t(p.primaryPhotoId ? "mainPhoto" : "servicePhoto")}`}
+          label={`${candidateDisplayName(p, lang)} · ${t(p.primaryPhotoId ? "mainPhoto" : p.primaryDemo === true ? "sampleLabel" : "servicePhoto")}`}
         />
         <View style={{ gap: 6, flex: 1, minWidth: 170 }}>
           <Txt style={ui.small}>
             {p.id} · {t(p.status)}
           </Txt>
-          <Txt style={ui.title}>{d(p.name)}</Txt>
+          <Txt style={ui.title}>{candidateDisplayName(p, lang)}</Txt>
           <Txt>{d(p.city)}</Txt>
-          {!p.primaryPhotoId && <Txt style={ui.small}>{t("servicePhoto")}</Txt>}
+          {!p.primaryPhotoId && <Txt style={ui.small}>{t(p.primaryDemo === true ? "sampleLabel" : "servicePhoto")}</Txt>}
         </View>
       </View>
       <View style={[ui.wrap, { gap: 22 }]}>
@@ -1525,12 +1534,13 @@ function ProfileDetails({ profile: p, lang, session, scope, parivaars }: any) {
       </View>
       <View style={ui.divider} />
       <ProfileExtrasDetails profile={p} lang={lang} />
+      <ProfileDetailsSummary profile={p} lang={lang} />
       <ConnectedMedia key={`${scope}:${p.id}:detail`} session={session} scope={scope} profile={p} lang={lang} mode="detail" />
       <View style={ui.divider} />
       <Txt style={ui.h2}>{t("familyDetails")}</Txt>
       <View style={ui.wrap}>
-        {fact("fatherName", p.father)}
-        {fact("motherName", p.mother)}
+        {fact("fatherName", candidateDisplayName(p, lang, "father"), false)}
+        {fact("motherName", candidateDisplayName(p, lang, "mother"), false)}
       </View>
       <View style={ui.wrap}>
         {Object.keys(p.branches ?? {}).map(key =>

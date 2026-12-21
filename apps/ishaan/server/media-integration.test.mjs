@@ -58,7 +58,9 @@ test("media reads follow current profile visibility, scoped IDs and bearer sessi
   const [descriptor] = manifest.photos;
   const file = `${route()}/${descriptor.id}`;
   assert.equal(manifest.biodata, null);
-  assert.deepEqual(Object.keys(descriptor).sort(), ["id", "mimeType", "size", "uploadedAt"]);
+  assert.deepEqual(Object.keys(descriptor).sort(), ["caption", "category", "id", "mimeType", "size", "uploadedAt"]);
+  assert.equal(descriptor.category, "personal");
+  assert.equal(descriptor.caption, "");
   assert.equal(descriptor.mimeType, "image/jpeg");
   assert.equal(new Date(descriptor.uploadedAt).toISOString(), descriptor.uploadedAt);
   assert.deepEqual(await call(200, member, "GET", route()), manifest);

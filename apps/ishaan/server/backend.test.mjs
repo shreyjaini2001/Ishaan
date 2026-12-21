@@ -8,7 +8,7 @@ import { createIshaanServer } from "./http.mjs";
 import { IshaanStore, DEMO_MEMBERS } from "./store.mjs";
 
 const validProfile = (name = "Test Candidate") => ({
-  name, dob: "1997-02-15", gender: "female", marital: "never", city: "Pune", education: "B.Arch", work: "employed", height: 165, status: "active",
+  name, dob: "1997-02-15", gender: "female", marital: "never", city: "Pune", education: "B.Arch", work: "employed", height: 165, status: "paused",
   contacts: [{ name: "Test Parent", relation: "mother", phone: "+19995550999", whatsapp: false, preferred: true }],
 });
 const ping = (key, recipientId = "ananya") => ({ fromCandidateId: "ISH-1001", toCandidateId: "ISH-1002", recipientId, templateId: "interest", requestId: key });

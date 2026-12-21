@@ -196,18 +196,19 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
         if (method === "PATCH" && fileId) {
           store.authorizeMediaEdit(actorId, candidateId);
           const input = await readJson(request);
+          store.authenticate(token);
           json(200, store.changeMedia(token, candidateId, fileId, input));
           return;
         }
         if (method === "POST" && !fileId) {
           store.authorizeMediaEdit(actorId, candidateId);
           await runMediaUpload(actorId, async () => {
-            const { kind, bytes } = mediaUploadInput(await readMediaJson(request));
+            const { kind, bytes, metadata } = mediaUploadInput(await readMediaJson(request));
             store.authorizeMediaEdit(store.authenticate(token), candidateId, kind);
             const content = kind === "photo" ? await cleanProfilePhoto(bytes) : bytes;
             if (kind === "biodata") await readBiodataSuggestions(bytes);
             if (response.destroyed) return;
-            json(201, store.storeMedia(token, candidateId, kind, content));
+            json(201, store.storeMedia(token, candidateId, kind, content, kind === "photo" ? metadata : {}));
           });
           return;
         }
@@ -227,7 +228,10 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
       const saved = path.match(/^\/api\/saved\/([^/]+)$/);
       if (saved && method === "POST") { json(200, store.setSaved(actorId, saved[1], await readJson(request))); return; }
       const grant = path.match(/^\/api\/grants\/([^/]+)\/decision$/);
-      if (grant && method === "POST") { json(200, store.decideGrant(actorId, grant[1], await readJson(request))); return; }
+      if (grant && method === "POST") {
+        const input = await readJson(request);
+        json(200, store.decideGrant(store.authenticate(token), grant[1], input, token)); return;
+      }
       if (method === "POST" && path === "/api/pings") { json(201, store.send(actorId, await readJson(request), key)); return; }
       if (method === "GET" && path === "/api/pings") { json(200, store.listPings(actorId, query)); return; }
       const replies = path.match(/^\/api\/pings\/([^/]+)\/replies(\/close)?$/);

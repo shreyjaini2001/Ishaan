@@ -3,11 +3,15 @@ import { View } from "react-native";
 import { connectedTr } from "./connected-i18n";
 import { pickConnectedBiodata, pickConnectedPhoto, saveConnectedBiodata } from "./media";
 import type { Language } from "./i18n";
-import { Button, C, Check, Pill, Portrait, Txt, ui } from "./ui";
+import { Button, C, Check, Field, Pill, Txt, ui } from "./ui";
+import { GalleryImage, galleryTr, ProfilePortrait } from "./gallery-ui";
+import { normalizePhotoCaption } from "./gallery.mjs";
+import { formatNumber } from "./display.mjs";
+import { candidateDisplayName } from "./profile-details-ui";
 
-type MediaItem = { id: string; mimeType: string; size: number; uploadedAt: string };
+type MediaItem = { id: string; mimeType: string; size: number; uploadedAt: string; category?: "personal" | "family"; caption?: string };
 type MediaManifest = { photos: MediaItem[]; biodata: MediaItem | null };
-type Profile = { id: string; name: string; variant?: number };
+type Profile = { id: string; name: string; variant?: number; status?: string; primaryDemo?: boolean };
 type MediaMode = "detail" | "owner" | "manager";
 const biodataFieldLabels = {
   name: "name",
@@ -36,12 +40,14 @@ type MediaSession = {
   };
   getProfileMedia(candidateId: string): Promise<MediaManifest>;
   getMediaFile(candidateId: string, fileId: string): Promise<{ data: string; mimeType: string }>;
-  uploadProfileMedia(candidateId: string, kind: "photo" | "biodata", data: string): Promise<MediaManifest>;
-  updateProfileMedia(candidateId: string, fileId: string, action: "remove" | "makePrimary"): Promise<MediaManifest>;
+  uploadProfileMedia(candidateId: string, kind: "photo" | "biodata", data: string, metadata?: { category?: string; caption?: string }): Promise<MediaManifest>;
+  updateProfileMedia(candidateId: string, fileId: string, action: "remove" | "makePrimary" | { action: "caption"; caption: string } | { action: "move"; direction: "earlier" | "later" }): Promise<MediaManifest>;
 };
 
 export function mediaErrorText(lang: Language, error: unknown) {
   const code = (error as { code?: unknown; message?: unknown } | null)?.code ?? (error as { message?: unknown } | null)?.message;
+  if (code === "media_duplicate_category") return galleryTr(lang, "media_duplicate_category");
+  if (code === "validation" && (error as { fields?: string[] })?.fields?.some(field => field === "caption" || field.endsWith(".caption"))) return galleryTr(lang, "invalidCaption");
   const message = typeof code === "string" ? connectedTr(lang, code) : "";
   return message && message !== code ? message : connectedTr(lang, "mediaError");
 }
@@ -143,7 +149,7 @@ export function BiodataReview({
 }
 
 export function ConnectedPortrait({
-  session, scope, profile, fileId, width, height, label,
+  session, scope, profile, fileId, width, height, label, lang = "en", wholeImage = false,
 }: {
   session: MediaSession;
   scope: number;
@@ -152,6 +158,8 @@ export function ConnectedPortrait({
   width: number;
   height: number;
   label: string;
+  lang?: Language;
+  wholeImage?: boolean;
 }) {
   const source = fileId ? `${scope}:${profile.id}:${fileId}` : "";
   const [photo, setPhoto] = useState<{ source: string; uri: string } | null>(null);
@@ -163,17 +171,19 @@ export function ConnectedPortrait({
       if (!active || session.getSnapshot().mediaScope !== scope) return;
       if (mimeType === "image/jpeg" || mimeType === "image/png")
         setPhoto({ source, uri: `data:${mimeType};base64,${data}` });
-    }).catch(() => {}); // The illustrated portrait stays in place if a photo is unavailable.
+    }).catch(() => {}); // A neutral placeholder stays in place if a photo is unavailable.
     return () => { active = false; };
   }, [session, scope, profile.id, fileId, source]);
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={label}>
-      <Portrait
+      {wholeImage && photo?.source === source ? <GalleryImage uri={photo.uri} width={width} height={height} /> : <ProfilePortrait
+        lang={lang}
+        primaryDemo={!fileId && !wholeImage && profile.primaryDemo === true}
         width={width}
         height={height}
         variant={profile.variant ?? 0}
         uri={photo?.source === source ? photo.uri : undefined}
-      />
+      />}
     </View>
   );
 }
@@ -195,6 +205,9 @@ export function ConnectedMedia({
   const candidateId = profile.id;
   const [manifest, setManifest] = useState<MediaManifest | null>(null);
   const [selection, setSelection] = useState("");
+  const [category, setCategory] = useState("personal");
+  const [caption, setCaption] = useState("");
+  const [captionError, setCaptionError] = useState(false);
   const [pendingPdf, setPendingPdf] = useState<{ name: string; data: string } | null>(null);
   const [consent, setConsent] = useState(false);
   const [remove, setRemove] = useState<{ id: string; kind: "photo" | "biodata" } | null>(null);
@@ -259,8 +272,12 @@ export function ConnectedMedia({
   const disabled = !!operation || needsRefresh;
   const photos = manifest?.photos ?? [];
   const pdf = manifest?.biodata;
-  const showGallery = managed || photos.length > 1;
-  const selectedPhoto = photos.find((photo) => photo.id === selection) ?? photos[0];
+  const showGallery = managed || photos.length > 0;
+  const categoryPhotos = photos.filter(photo => (photo.category ?? "personal") === category);
+  const selectedPhoto = categoryPhotos.find((photo) => photo.id === selection) ?? categoryPhotos[0];
+  const photoIndex = selectedPhoto ? categoryPhotos.indexOf(selectedPhoto) : -1;
+  const lastPublishedPersonal = profile.status === "active" && profile.primaryDemo !== true && category === "personal" && categoryPhotos.length === 1;
+  useEffect(() => { setCaption(selectedPhoto?.caption ?? ""); setCaptionError(false); }, [selectedPhoto?.id, selectedPhoto?.caption]);
   const makePrimary = (id: string) => run("write", async (stillCurrent) => {
     const updated = await session.updateProfileMedia(candidateId, id, "makePrimary");
     if (stillCurrent()) {
@@ -271,11 +288,25 @@ export function ConnectedMedia({
   const addPhoto = () => run("addPhoto", async (stillCurrent) => {
     const data = await pickConnectedPhoto();
     if (!data || !stillCurrent()) return;
-    const updated = await session.uploadProfileMedia(candidateId, "photo", data);
+    const updated = await session.uploadProfileMedia(candidateId, "photo", data, { category });
     if (stillCurrent()) {
       setManifest(updated);
       setNotice("profilePhotoSaved");
     }
+  });
+  const saveCaption = () => {
+    if (!selectedPhoto) return;
+    let normalized: string;
+    try { normalized = normalizePhotoCaption(caption); setCaptionError(false); }
+    catch { setCaptionError(true); return; }
+    return run("write", async (stillCurrent) => {
+      const updated = await session.updateProfileMedia(candidateId, selectedPhoto.id, { action: "caption", caption: normalized });
+      if (stillCurrent()) { setManifest(updated); setCaption(normalized); setNotice("photoCaptionSaved"); }
+    });
+  };
+  const movePhoto = (direction: "earlier" | "later") => selectedPhoto && run("write", async (stillCurrent) => {
+    const updated = await session.updateProfileMedia(candidateId, selectedPhoto.id, { action: "move", direction });
+    if (stillCurrent()) { setManifest(updated); setNotice("photoOrderSaved"); }
   });
   const download = (file: MediaItem) => run("download", async (stillCurrent) => {
     const received = await session.getMediaFile(candidateId, file.id);
@@ -320,7 +351,7 @@ export function ConnectedMedia({
   return (
     <View style={{ gap: 16 }}>
       <Txt accessibilityRole="header" style={ui.h2}>
-        {managed ? profile.name : t("profileFiles")}
+        {managed ? candidateDisplayName(profile, lang) : t("profileFiles")}
       </Txt>
       {operation && (
         <Txt accessibilityLiveRegion="polite" style={ui.small}>{t("working")}</Txt>
@@ -340,51 +371,60 @@ export function ConnectedMedia({
           {showGallery && (
             <>
               <View style={{ gap: 10 }}>
-                <Txt accessibilityRole="header" style={ui.h3}>{t("gallery")}</Txt>
-                {!photos.length && <Txt style={ui.small}>{t("noProfilePhotos")}</Txt>}
+                <Txt accessibilityRole="header" style={ui.h3}>{galleryTr(lang, "title")}</Txt>
+                <View style={ui.wrap}>{["personal", "family"].map(value => <Pill key={value} active={category === value} onPress={disabled || remove ? undefined : () => { setCategory(value); setSelection(""); }}>{galleryTr(lang, value)} · {formatNumber(photos.filter(photo => (photo.category ?? "personal") === value).length, lang)}</Pill>)}</View>
+                {!categoryPhotos.length && <Txt style={ui.small}>{galleryTr(lang, "empty")}</Txt>}
                 {selectedPhoto && (
                   <>
                     <ConnectedPortrait
+                      lang={lang}
+                      wholeImage
                       session={session}
                       scope={scope}
                       profile={profile}
                       fileId={selectedPhoto.id}
                       width={172}
                       height={208}
-                      label={`${profile.name} · ${t("galleryPhoto")} ${photos.indexOf(selectedPhoto) + 1}`}
+                      label={`${candidateDisplayName(profile, lang)} · ${galleryTr(lang, category)} · ${formatNumber(photoIndex + 1, lang)}${selectedPhoto.caption ? ` · ${selectedPhoto.caption}` : ""}`}
                     />
-                    {photos.length > 1 && (
+                    {categoryPhotos.length > 1 && (
                       <View style={ui.wrap}>
-                        {photos.map((photo, index) => (
+                        {categoryPhotos.map((photo, index) => (
                           <Pill
                             key={photo.id}
                             active={photo.id === selectedPhoto.id}
                             onPress={disabled || remove ? undefined : () => setSelection(photo.id)}
                           >
-                            {t("galleryPhoto")} {index + 1}{index === 0 ? ` · ${t("mainPhoto")}` : ""}
+                            {t("galleryPhoto")} {formatNumber(index + 1, lang)}{category === "personal" && index === 0 ? ` · ${t("mainPhoto")}` : ""}
                           </Pill>
                         ))}
                       </View>
                     )}
+                    {!!selectedPhoto.caption && !managed && <Txt>{selectedPhoto.caption}</Txt>}
                     {managed && (
+                      <><Field label={galleryTr(lang, "caption")} value={caption} maxLength={160} error={captionError} onChangeText={(value: string) => { if (!disabled) { setCaption(value); setCaptionError(false); } }} hint={galleryTr(lang, "captionHelp")} />
+                      {captionError && <Txt accessibilityRole="alert" style={{ color: C.error }}>{galleryTr(lang, "invalidCaption")}</Txt>}
                       <View style={ui.wrap}>
-                        {selectedPhoto.id !== photos[0].id && (
+                        <Button variant="outline" disabled={disabled || !!remove || caption === (selectedPhoto.caption ?? "")} onPress={saveCaption}>{galleryTr(lang, "saveCaption")}</Button>
+                        <Button variant="outline" disabled={disabled || !!remove || photoIndex === 0} onPress={() => movePhoto("earlier")}>{galleryTr(lang, "earlier")}</Button>
+                        <Button variant="outline" disabled={disabled || !!remove || photoIndex === categoryPhotos.length - 1} onPress={() => movePhoto("later")}>{galleryTr(lang, "later")}</Button>
+                        {category === "personal" && photoIndex > 0 && (
                           <Button variant="outline" disabled={disabled || !!remove} onPress={() => makePrimary(selectedPhoto.id)}>
                             {t("makePrimaryPhoto")}
                           </Button>
                         )}
-                        <Button variant="soft" disabled={disabled || !!remove} onPress={() => setRemove({ id: selectedPhoto.id, kind: "photo" })}>
+                        <Button variant="soft" disabled={disabled || !!remove || lastPublishedPersonal} onPress={() => setRemove({ id: selectedPhoto.id, kind: "photo" })}>
                           {t("removePhoto")}
                         </Button>
-                      </View>
+                      </View>{lastPublishedPersonal && <Txt style={ui.small}>{galleryTr(lang, "pauseBeforeRemove")}</Txt>}</>
                     )}
                   </>
                 )}
                 {managed && (
                   <>
-                    <Txt style={ui.small}>{t("connectedPhotoHelp")}</Txt>
+                    <Txt style={ui.small}>{galleryTr(lang, "help")}</Txt>
                     <Button variant="outline" disabled={disabled || !!remove || photos.length >= 5} onPress={addPhoto}>
-                      {t("addOnePhoto")}
+                      {t("addOnePhoto")} · {galleryTr(lang, category)}
                     </Button>
                   </>
                 )}

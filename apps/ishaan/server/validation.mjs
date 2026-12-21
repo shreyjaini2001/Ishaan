@@ -1,6 +1,7 @@
 import { ageAt, canonicalSamaj } from "../src/domain.mjs";
 import { asciiDigits } from "../src/profile-fields.mjs";
 import { normalizeProfileExtras, profileExtrasInput } from "../src/profile-extras.mjs";
+import { PROFILE_DETAIL_KEYS, normalizeProfileDetails, profileDetailsInput, workCategories } from "../src/profile-details.mjs";
 
 export class ApiError extends Error {
   constructor(status, code, fields) {
@@ -43,7 +44,7 @@ export function requestKey(value) {
 const RELATIONS = ["self", "father", "mother", "brother", "sister", "mama", "mami", "mausi", "mausa", "chacha", "chachi", "bua", "fufa", "dadaji", "dadiji", "nanaji", "naniji", "relative", "friend"];
 export const MANAGER_RELATIONS = RELATIONS.filter((r) => !["self", "friend"].includes(r));
 export const LEVELS = ["reader", "restricted", "full"];
-const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "familyIds", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId", "socialLinks", "parentWork", "familyBusiness"];
+const FIELDS = ["name", "dob", "gender", "marital", "city", "workCity", "education", "work", "height", "job", "company", "family", "familyIds", "samaj", "surname", "father", "mother", "about", "formerId", "branches", "variant", "status", "contacts", "siblingSummary", "children", "eventId", "socialLinks", "parentWork", "familyBusiness", ...PROFILE_DETAIL_KEYS];
 
 export function profileInput(input, previous = null, now = new Date()) {
   object(input, FIELDS);
@@ -51,6 +52,8 @@ export function profileInput(input, previous = null, now = new Date()) {
   const result = {};
   try { Object.assign(result, normalizeProfileExtras(profileExtrasInput(input), previous ?? {})); }
   catch (error) { fail(400, "validation", error.fields ?? ["profileExtras"]); }
+  try { Object.assign(result, normalizeProfileDetails(profileDetailsInput(input), previous ?? {})); }
+  catch (error) { fail(400, "validation", error.fields ?? ["profileDetails"]); }
   for (const key of ["name", "city", "education"]) result[key] = text(data[key], key, { required: true });
   for (const key of ["workCity", "job", "company", "surname", "father", "mother", "formerId"]) result[key] = text(data[key], key);
   result.about = text(data.about, "about", { max: 2000 });
@@ -59,7 +62,7 @@ export function profileInput(input, previous = null, now = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(result.dob) || !Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== result.dob || age < 18 || age > 100) fail(400, "validation", ["dob"]);
   result.gender = oneOf(data.gender, ["female", "male"], "gender");
   result.marital = oneOf(data.marital, ["never", "divorced", "widowed"], "marital");
-  result.work = oneOf(data.work, ["employed", "business", "studying", "homemaker", "notWorking", "unknown", "other"], "work");
+  result.work = oneOf(data.work, workCategories, "work");
   result.status = oneOf(data.status ?? "paused", ["active", "paused", "closed"], "status");
   result.height = data.height ?? null;
   if (result.height !== null && (typeof result.height !== "number" || !Number.isFinite(result.height) || result.height < 100 || result.height > 230)) fail(400, "validation", ["height"]);
@@ -145,6 +148,7 @@ export function searchInput(query) {
   if (filters.minAge > filters.maxAge || filters.minHeight > filters.maxHeight) fail(400, "validation", ["range"]);
   if (filters.gender) oneOf(filters.gender, ["female", "male"], "gender");
   if (filters.marital) oneOf(filters.marital, ["never", "divorced", "widowed"], "marital");
+  if (filters.work) oneOf(filters.work, workCategories, "work");
   return { filters, q: text(query.q, "q", { max: 200 }), ...pagination(query) };
 }
 export function pagination(query) {

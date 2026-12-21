@@ -203,12 +203,12 @@ export function createApiClient({
       request("/biodata/preview", { method: "POST", body: { data } }),
     getProfileMedia: (id) => request(mediaPath(id)),
     getMediaFile: (id, fileId) => request(`${mediaPath(id)}/${key(fileId)}`),
-    uploadProfileMedia: (id, kind, data) =>
-      request(mediaPath(id), { method: "POST", body: { kind, data } }),
+    uploadProfileMedia: (id, kind, data, metadata = {}) =>
+      request(mediaPath(id), { method: "POST", body: { ...metadata, kind, data } }),
     updateProfileMedia: (id, fileId, action) =>
       request(`${mediaPath(id)}/${key(fileId)}`, {
         method: "PATCH",
-        body: { action },
+        body: typeof action === "string" ? { action } : action,
       }),
     listFamilyPeople: (query = {}) => request(`/family/people?${queryString(query)}`),
     getFamilyPerson: (id, query = {}) =>

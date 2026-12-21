@@ -324,7 +324,7 @@ test("self links, duplicate edges and ancestry cycles are rejected", () => {
     /cycle/,
   );
 });
-test("candidate creation requires reviewed essentials, demo verification and a primary image choice", () => {
+test("candidate publication requires reviewed essentials, verification and a personal portrait", () => {
   const empty = { name: "Test", dob: "1999-01-01" };
   assert.ok(d.validateDraft(empty).includes("verify"));
   assert.ok(d.validateDraft(empty).includes("photo"));

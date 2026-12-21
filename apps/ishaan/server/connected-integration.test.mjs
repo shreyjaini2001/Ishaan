@@ -7,6 +7,7 @@ import { createIshaanServer } from "./http.mjs";
 import { DEMO_MEMBERS } from "./store.mjs";
 import { createApiClient } from "../src/api-client.mjs";
 import { createConnectedSession } from "../src/connected-session.mjs";
+import { fictionalPhoto } from "./test-fixtures/media.mjs";
 
 const draft = (overrides = {}) => ({
   name: "Fictional Connected Candidate", dob: "1995-03-02", gender: "female", marital: "never",
@@ -60,6 +61,7 @@ test("connected signup saves a paused reviewed profile before an explicit candid
   await login(viewer, "aarav");
   await viewer.search({ q: "00054" });
   assert.equal(viewer.getSnapshot().profiles.length, 0);
+  assert.ok(await session.uploadProfileMedia(created.profile.id, "photo", fictionalPhoto(20).toString("base64")));
   await session.setStatus(created.profile.id, "active");
   assert.equal(currentRepresentation(session).permissions.send, true);
   await viewer.search({ q: "०००५४" });
@@ -78,6 +80,7 @@ test("connected parent request is candidate-approved with publication then uses 
   assert.equal(parent.getSnapshot().represented.length, 0);
   await candidate.refresh();
   assert.ok(candidate.getSnapshot().grants.some((grant) => grant.id === requested.grant.id));
+  assert.ok(await candidate.uploadProfileMedia(id, "photo", fictionalPhoto(20).toString("base64")));
   await candidate.decideGrant(requested.grant.id, { status: "approved", level: "full", publish: true });
   assert.equal(currentRepresentation(candidate).profile.status, "active");
   await parent.refresh();

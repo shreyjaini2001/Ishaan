@@ -64,6 +64,8 @@ import { downloadBiodata } from "./media";
 import { displayText, formatNumber, formatHeight, formatPhone } from "./display.mjs";
 import { ageFilterOptions, heightFilterOptions, setFilterBound } from "./filter-options.mjs";
 import { ProfileExtrasDetails } from "./profile-extras-ui";
+import { candidateDisplayName, ProfileDetailsSummary } from "./profile-details-ui";
+import { ProfileGallery, ProfilePortrait } from "./gallery-ui";
 import { groupInterestPings, pingDirection } from "./inbox.mjs";
 import { InterestGroupHeader, InterestDirection, InterestPrivacyHelp } from "./inbox-ui";
 import { NotificationCenter } from "./notification-center";
@@ -298,10 +300,11 @@ export default function App({
         <Pressable
           onPress={() => setDetail(p.id)}
           accessibilityRole="button"
-          accessibilityLabel={`${t("viewProfile")} ${d(p.name)}`}
+          accessibilityLabel={`${t("viewProfile")} ${candidateDisplayName(p, lang)}`}
         >
-          <Portrait
-            variant={p.variant}
+          <ProfilePortrait
+            lang={lang} primaryDemo={p.primaryDemo}
+                variant={p.variant}
             uri={p.photos[0]}
             width={mobile ? 100 : 155}
             height={mobile ? 150 : 186}
@@ -323,7 +326,7 @@ export default function App({
                   letterSpacing: -0.4,
                 }}
               >
-                {d(p.name)}
+                {candidateDisplayName(p, lang)}
               </Txt>
               <Txt style={ui.small}>
                 {p.id} · {n(ageAt(p.dob))} {t("years")} ·{" "}
@@ -332,7 +335,7 @@ export default function App({
             </View>
             <IconButton
               name="bookmark"
-              label={`${t((state.saved[state.activeAccountId] ?? []).includes(p.id) ? "unsave" : "save")} ${d(p.name)}`}
+              label={`${t((state.saved[state.activeAccountId] ?? []).includes(p.id) ? "unsave" : "save")} ${candidateDisplayName(p, lang)}`}
               active={(state.saved[state.activeAccountId] ?? []).includes(p.id)}
               onPress={() => mutate((s) => saveProfile(s, p.id))}
             />
@@ -349,7 +352,7 @@ export default function App({
           <View style={{ gap: 2 }}>
             <Txt style={ui.label}>{t("parents")}</Txt>
             <Txt style={{ fontSize: 15 }}>
-              {d(p.father)} & {d(p.mother)}
+              {candidateDisplayName(p, lang, "father")} & {candidateDisplayName(p, lang, "mother")}
             </Txt>
           </View>
           <View style={ui.wrap}>
@@ -412,7 +415,7 @@ export default function App({
           </Button>
           <IconButton
             name="heart"
-            label={`${t("sendInterest")} ${d(p.name)}`}
+            label={`${t("sendInterest")} ${candidateDisplayName(p, lang)}`}
             style={{ backgroundColor: C.accentLight, width: 46, height: 46 }}
             onPress={() => openPing(p.id)}
           />
@@ -1196,7 +1199,7 @@ export default function App({
                         value={state.representedCandidateId}
                         options={managed.map((p: any) => ({
                           value: p.id,
-                          label: d(p.name),
+                          label: candidateDisplayName(p, lang),
                         }))}
                         onChange={(id: string) =>
                           setState((s: any) => ({
@@ -1213,7 +1216,7 @@ export default function App({
                           .filter(
                             (p: any) => p.id !== state.representedCandidateId,
                           )
-                          .map((p: any) => ({ value: p.id, label: d(p.name) }))}
+                          .map((p: any) => ({ value: p.id, label: candidateDisplayName(p, lang) }))}
                         onChange={setConnectionTarget}
                       />
                     </View>
@@ -1427,14 +1430,15 @@ export default function App({
                             { alignItems: "flex-start", flexWrap: "wrap" },
                           ]}
                         >
-                          <Portrait
-                            variant={myProfile.variant}
+                          <ProfilePortrait
+                            lang={lang} primaryDemo={myProfile.primaryDemo}
+                variant={myProfile.variant}
                             uri={myProfile.photos[0]}
                             width={100}
                             height={124}
                           />
                           <View style={{ flex: 1, minWidth: 180, gap: 7 }}>
-                            <Txt style={ui.h2}>{d(myProfile.name)}</Txt>
+                            <Txt style={ui.h2}>{candidateDisplayName(myProfile, lang)}</Txt>
                             <Txt style={ui.label}>
                               {myProfile.id} · {d(myProfile.city)}
                             </Txt>
@@ -1852,7 +1856,7 @@ export default function App({
           label={t("work")}
           value={filters.work ?? ""}
           options={options(
-            ["employed", "business", "studying", "notWorking"],
+            ["employed", "business", "freelance", "studying", "notWorking"],
             true,
           )}
           onChange={(v: string) => setFilter("work", v)}
@@ -1863,7 +1867,7 @@ export default function App({
       </Sheet>
       <Sheet
         visible={!!selected}
-        title={d(selected?.name ?? "")}
+        title={candidateDisplayName(selected, lang)}
         onClose={() => setDetail(null)}
       >
         {selected && (
@@ -1874,7 +1878,8 @@ export default function App({
                 { gap: 24, alignItems: "flex-start", flexWrap: "wrap" },
               ]}
             >
-              <Portrait
+              <ProfilePortrait
+                lang={lang} primaryDemo={selected.primaryDemo}
                 variant={selected.variant}
                 uri={selected.photos[0]}
                 width={mobile ? 130 : 210}
@@ -1886,7 +1891,7 @@ export default function App({
                 >
                   {t("sampleLabel")}
                 </Txt>
-                <Txt style={ui.h2}>{d(selected.name)}</Txt>
+                <Txt style={ui.h2}>{candidateDisplayName(selected, lang)}</Txt>
                 <Txt style={ui.body}>
                   {selected.id} · {n(ageAt(selected.dob))} {t("years")}
                 </Txt>
@@ -1928,17 +1933,12 @@ export default function App({
                 </View>
               </View>
             </View>
-            {selected.photos.length > 1 && (
-              <View style={ui.wrap}>
-                {selected.photos.map((uri: string, i: number) => (
-                  <Portrait key={i} uri={uri} width={100} height={125} />
-                ))}
-              </View>
-            )}
+            <ProfileGallery key={selected.id} profile={selected} lang={lang} />
             <View style={ui.divider} />
             <Txt style={ui.h2}>{t("about")}</Txt>
             <Txt style={ui.body}>{selected.about || t("unknown")}</Txt>
             <ProfileExtrasDetails profile={selected} lang={lang} />
+            <ProfileDetailsSummary profile={selected} lang={lang} />
             <Txt style={ui.h2}>{t("familyDetails")}</Txt>
             {!!selected.eventId && (
               <View style={{ gap: 5 }}>
@@ -1952,11 +1952,11 @@ export default function App({
             <View style={ui.wrap}>
               <View style={{ minWidth: 200, flex: 1 }}>
                 <Txt style={ui.label}>{t("father")}</Txt>
-                <Txt>{d(selected.father)}</Txt>
+                <Txt>{candidateDisplayName(selected, lang, "father")}</Txt>
               </View>
               <View style={{ minWidth: 200, flex: 1 }}>
                 <Txt style={ui.label}>{t("mother")}</Txt>
-                <Txt>{d(selected.mother)}</Txt>
+                <Txt>{candidateDisplayName(selected, lang, "mother")}</Txt>
               </View>
             </View>
             <View style={ui.wrap}>

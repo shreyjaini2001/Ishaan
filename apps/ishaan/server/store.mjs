@@ -11,6 +11,9 @@ import { CatalogueStore, migrateCatalogue } from "./catalogue-store.mjs";
 import { StaffStore, migrateStaff } from "./staff-store.mjs";
 import { catalogueLabels, normalizeCatalogueName, resolveParivaar } from "../src/catalogue.mjs";
 import { safeProfileExtras } from "../src/profile-extras.mjs";
+import { safeProfileDetails } from "../src/profile-details.mjs";
+import { mediaMetadata } from "./profile-media.mjs";
+import { normalizePhotoCaption } from "../src/gallery.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -18,7 +21,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -97,6 +100,32 @@ export class IshaanStore {
       if (version < 6) migrateReplies(this);
       if (version < 7) migrateCatalogue(this);
       if (version < 8) migrateStaff(this);
+      if (version < 9) this.db.exec(`
+        CREATE TABLE profile_media_v9 (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK(kind IN ('photo','biodata')),
+          position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 4),
+          mime_type TEXT NOT NULL,
+          content BLOB NOT NULL,
+          fingerprint TEXT NOT NULL,
+          uploaded_at INTEGER NOT NULL,
+          category TEXT,
+          caption TEXT NOT NULL DEFAULT '' CHECK(length(caption)<=160),
+          CHECK(
+            (kind='photo' AND mime_type='image/jpeg' AND length(content) BETWEEN 1 AND 2097152 AND category IN ('personal','family') AND category IS NOT NULL) OR
+            (kind='biodata' AND mime_type='application/pdf' AND position=0 AND length(content) BETWEEN 1 AND 5242880 AND category IS NULL AND caption='')
+          ),
+          UNIQUE(candidate_id,kind,fingerprint)
+        ) STRICT;
+        INSERT INTO profile_media_v9(id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at,category,caption)
+          SELECT id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at,CASE WHEN kind='photo' THEN 'personal' ELSE NULL END,'' FROM profile_media;
+        DROP TABLE profile_media;
+        ALTER TABLE profile_media_v9 RENAME TO profile_media;
+        CREATE INDEX profile_media_by_position ON profile_media(candidate_id,kind,category,position);
+        CREATE UNIQUE INDEX one_biodata_per_profile ON profile_media(candidate_id) WHERE kind='biodata';
+        PRAGMA user_version = 9;
+      `);
     });
   }
 
@@ -243,7 +272,11 @@ export class IshaanStore {
     const keys = ["id", "name", "gender", "dob", "city", "workCity", "job", "education", "family", "familyIds", "variant", "samaj", "height", "work", "company", "marital", "status", "surname", "father", "mother", "contacts", "branches", "about", "formerId", "updatedAt", "siblingSummary", "children", "eventId", "demoOnly"];
     const projection = Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
     Object.assign(projection, safeProfileExtras(data));
-    const primary = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND position=0").get(data.id);
+    Object.assign(projection, safeProfileDetails(data));
+    // Only server-seeded fictional illustrations may substitute for an uploaded portrait.
+    // This stored flag is never accepted from profile API input; demoOnly is not sufficient.
+    projection.primaryDemo = data.primaryDemo === true;
+    const primary = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND category='personal' ORDER BY position,id LIMIT 1").get(data.id);
     if (primary) projection.primaryPhotoId = primary.id;
     return projection;
   }
@@ -289,16 +322,21 @@ export class IshaanStore {
     const profile = this.visibleProfile(actorId, candidateId);
     if (profile.owner_id !== actorId && (kind !== "photo" || profile.level !== "full")) fail(403, "permission");
   }
+  requirePersonalPhoto(candidateId, storedProfile, excludingFileId = "") {
+    if (storedProfile.primaryDemo === true) return;
+    const personal = this.db.prepare("SELECT 1 AS present FROM profile_media WHERE candidate_id=? AND kind='photo' AND category='personal' AND id<>? LIMIT 1").get(candidateId, excludingFileId);
+    if (!personal) fail(409, "personal_photo_required", ["personalPhoto"]);
+  }
   mediaManifest(candidateId) {
     const rows = this.db.prepare(`
-      SELECT id,kind,mime_type AS mimeType,length(content) AS size,uploaded_at AS uploadedAt
-      FROM profile_media WHERE candidate_id=? ORDER BY position,id
+      SELECT id,kind,mime_type AS mimeType,length(content) AS size,uploaded_at AS uploadedAt,category,caption
+      FROM profile_media WHERE candidate_id=? ORDER BY CASE WHEN category='personal' THEN 0 ELSE 1 END,position,id
     `).all(candidateId);
     const manifest = { photos: [], biodata: null };
     for (const { kind, ...metadata } of rows) {
       metadata.uploadedAt = new Date(metadata.uploadedAt).toISOString();
       if (kind === "photo") manifest.photos.push(metadata);
-      else manifest.biodata = metadata;
+      else { const { category, caption, ...biodata } = metadata; manifest.biodata = biodata; }
     }
     return manifest;
   }
@@ -317,41 +355,63 @@ export class IshaanStore {
     const { content, mimeType } = row;
     return { mimeType, data: Buffer.from(content.buffer, content.byteOffset, content.byteLength).toString("base64") };
   }
-  storeMedia(token, candidateId, kind, content) {
+  storeMedia(token, candidateId, kind, content, input = {}) {
+    const { category, caption } = mediaMetadata(kind, input);
     return this.transaction(() => {
       this.authorizeMediaEdit(this.authenticate(token), candidateId, kind);
       const fingerprint = digest(content);
-      const duplicate = this.db.prepare("SELECT 1 FROM profile_media WHERE candidate_id=? AND kind=? AND fingerprint=?").get(candidateId, kind, fingerprint);
-      if (duplicate) return this.mediaManifest(candidateId);
+      const duplicate = this.db.prepare("SELECT category FROM profile_media WHERE candidate_id=? AND kind=? AND fingerprint=?").get(candidateId, kind, fingerprint);
+      if (duplicate) {
+        if (kind === "photo" && duplicate.category !== category) fail(409, "media_duplicate_category");
+        return this.mediaManifest(candidateId);
+      }
       let position = 0;
       if (kind === "photo") {
-        position = this.db.prepare("SELECT count(*) AS size FROM profile_media WHERE candidate_id=? AND kind='photo'").get(candidateId).size;
-        if (position >= MAX_PROFILE_PHOTOS) fail(409, "photo_limit");
+        const total = this.db.prepare("SELECT count(*) AS size FROM profile_media WHERE candidate_id=? AND kind='photo'").get(candidateId).size;
+        if (total >= MAX_PROFILE_PHOTOS) fail(409, "photo_limit");
+        position = this.db.prepare("SELECT count(*) AS size FROM profile_media WHERE candidate_id=? AND kind='photo' AND category=?").get(candidateId, category).size;
       } else {
         this.db.prepare("DELETE FROM profile_media WHERE candidate_id=? AND kind='biodata'").run(candidateId);
       }
       const mimeType = kind === "photo" ? "image/jpeg" : "application/pdf";
       this.db.prepare(`
-        INSERT INTO profile_media(id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at)
-        VALUES (?,?,?,?,?,?,?,?)
-      `).run(randomUUID(), candidateId, kind, position, mimeType, content, fingerprint, this.now());
+        INSERT INTO profile_media(id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at,category,caption)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+      `).run(randomUUID(), candidateId, kind, position, mimeType, content, fingerprint, this.now(), category, caption);
       return this.mediaManifest(candidateId);
     });
   }
   changeMedia(token, candidateId, fileId, input) {
-    object(input, ["action"]);
-    const action = oneOf(input.action, ["remove", "makePrimary"], "action");
+    object(input, ["action", "caption", "direction"]);
+    const action = oneOf(input.action, ["remove", "makePrimary", "caption", "move"], "action");
+    object(input, action === "caption" ? ["action", "caption"] : action === "move" ? ["action", "direction"] : ["action"]);
+    let caption, direction;
+    if (action === "caption") {
+      if (!Object.hasOwn(input, "caption")) fail(400, "validation", ["caption"]);
+      try { caption = normalizePhotoCaption(input.caption); } catch { fail(400, "validation", ["caption"]); }
+    }
+    if (action === "move") direction = oneOf(input.direction, ["earlier", "later"], "direction");
     return this.transaction(() => {
       const actorId = this.authenticate(token);
       this.authorizeMediaEdit(actorId, candidateId);
-      const file = this.db.prepare("SELECT kind FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
+      const file = this.db.prepare("SELECT kind,category FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
       if (!file) fail(404, "not_found");
       this.authorizeMediaEdit(actorId, candidateId, file.kind);
+      if (action === "remove" && file.kind === "photo" && file.category === "personal") {
+        const row = this.db.prepare("SELECT status,data FROM profiles WHERE id=?").get(candidateId);
+        if (row.status === "active") this.requirePersonalPhoto(candidateId, parse(row.data), fileId);
+      }
       if (action === "remove") this.db.prepare("DELETE FROM profile_media WHERE id=?").run(fileId);
       else if (file.kind !== "photo") fail(400, "validation", ["action"]);
-      if (file.kind === "photo") {
-        const photoIds = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND id<>? ORDER BY position,id").all(candidateId, fileId).map((photo) => photo.id);
-        if (action === "makePrimary") photoIds.unshift(fileId);
+      if (action === "makePrimary" && file.category !== "personal") fail(400, "validation", ["action"]);
+      if (action === "caption") this.db.prepare("UPDATE profile_media SET caption=? WHERE id=?").run(caption, fileId);
+      if (file.kind === "photo" && action !== "caption") {
+        const photoIds = this.db.prepare("SELECT id FROM profile_media WHERE candidate_id=? AND kind='photo' AND category=? ORDER BY position,id").all(candidateId, file.category).map((photo) => photo.id);
+        if (action === "makePrimary") { photoIds.splice(photoIds.indexOf(fileId), 1); photoIds.unshift(fileId); }
+        if (action === "move") {
+          const index = photoIds.indexOf(fileId), target = index + (direction === "earlier" ? -1 : 1);
+          if (target >= 0 && target < photoIds.length) [photoIds[index], photoIds[target]] = [photoIds[target], photoIds[index]];
+        }
         const reorder = this.db.prepare("UPDATE profile_media SET position=? WHERE id=?");
         photoIds.forEach((id, position) => reorder.run(position, id));
       }
@@ -449,9 +509,11 @@ export class IshaanStore {
       return this.idempotent(actorId, key, "createProfile", input, () => {
       if (this.account(actorId).candidate_id) fail(409, "candidate_already_exists");
       const data = this.catalogue.profile(profileInput(input, null, new Date(this.now())));
+      // A new candidate must save a paused draft before uploading authenticated media.
+      if (data.status === "active") this.requirePersonalPhoto("", data);
       const number = this.db.prepare("UPDATE counters SET value=value+1 WHERE name='candidate' RETURNING value").get().value;
       const id = `ISH-${number}`, now = this.now();
-      const profile = { ...data, id, demoOnly: true, updatedAt: new Date(now).toISOString().slice(0, 10) };
+      const profile = { ...data, id, demoOnly: true, primaryDemo: false, updatedAt: new Date(now).toISOString().slice(0, 10) };
       this.db.prepare("INSERT INTO profiles VALUES (?,?,?,?,?)").run(id, actorId, data.status, JSON.stringify(profile), now);
       this.db.prepare("UPDATE accounts SET candidate_id=? WHERE id=?").run(id, actorId);
       ensureCandidatePerson(this, id, actorId);
@@ -468,6 +530,7 @@ export class IshaanStore {
       if (input.status !== undefined && owner(state, id)?.id !== actorId) fail(403, "candidate_only_status_change");
       const old = state.profiles.find((p) => p.id === id);
       const profile = { ...old, ...this.catalogue.profile(profileInput(input, old, new Date(this.now()))), id, updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
+      if (input.status === "active") this.requirePersonalPhoto(id, old);
       this.db.prepare("UPDATE profiles SET status=?,data=?,updated_at=? WHERE id=?").run(profile.status, JSON.stringify(profile), this.now(), id);
       return { profile: this.publicProfile(profile) };
     });
@@ -496,17 +559,19 @@ export class IshaanStore {
       return { grant: this.listGrants(actorId).items.find((g) => g.id === id) };
     });
   }
-  decideGrant(actorId, id, input) {
+  decideGrant(actorId, id, input, token) {
     object(input, ["level", "status", "publish"]);
     const status = oneOf(input.status, ["approved", "declined", "revoked"], "status"), level = oneOf(input.level, LEVELS, "level");
     if (input.publish !== undefined && typeof input.publish !== "boolean") fail(400, "validation", ["publish"]);
     if (input.publish === true && status !== "approved") fail(400, "publish_requires_approval");
     return this.transaction(() => {
+      if (token !== undefined) actorId = this.authenticate(token);
       const row = this.db.prepare("SELECT g.*,p.owner_id FROM grants g JOIN profiles p ON p.id=g.candidate_id WHERE g.id=?").get(id);
       if (!row || row.owner_id !== actorId) fail(403, "permission");
       if (input.publish === true) {
         const old = parse(this.db.prepare("SELECT data FROM profiles WHERE id=?").get(row.candidate_id).data);
         const profile = { ...old, ...profileInput({ status: "active" }, old, new Date(this.now())), updatedAt: new Date(this.now()).toISOString().slice(0, 10) };
+        this.requirePersonalPhoto(row.candidate_id, old);
         this.db.prepare("UPDATE profiles SET status='active',data=?,updated_at=? WHERE id=?").run(JSON.stringify(profile), this.now(), row.candidate_id);
       }
       this.db.prepare("UPDATE grants SET level=?,status=? WHERE id=?").run(level, status, id);

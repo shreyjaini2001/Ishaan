@@ -3,6 +3,7 @@ import {
   normalizeAdditionalProfileFields,
 } from "./profile-fields.mjs";
 import { PROFILE_EXTRA_KEYS, normalizeProfileExtras, profileExtrasInput } from "./profile-extras.mjs";
+import { PROFILE_DETAIL_KEYS, profileDetailsInput, profileDetailsPatch } from "./profile-details.mjs";
 
 /** The development service is never inferred from a hosted URL or a saved demo. */
 export function resolveDevelopmentEndpoint(value) {
@@ -50,9 +51,11 @@ const profileKeys = [
   "socialLinks",
   "parentWork",
   "familyBusiness",
+  ...PROFILE_DETAIL_KEYS,
 ];
 export function profilePayload(draft) {
-  const source = { ...draft, ...normalizeAdditionalProfileFields(draft) };
+  const withoutDetails = Object.fromEntries(Object.entries(draft).filter(([key]) => !PROFILE_DETAIL_KEYS.includes(key)));
+  const source = { ...draft, ...normalizeAdditionalProfileFields(withoutDetails) };
   const extras = profileExtrasInput(draft);
   // Keep a partial patch partial. In particular, editing one social platform
   // or one parent's role must not send empty values for omitted sibling fields.
@@ -60,6 +63,8 @@ export function profilePayload(draft) {
   const selected = (input, normalized) => Object.fromEntries(Object.keys(input).filter(key => input[key] !== undefined).map(key => [key, input[key] && typeof input[key] === "object" ? selected(input[key], normalized[key]) : normalized[key]]));
   for (const key of PROFILE_EXTRA_KEYS) delete source[key];
   Object.assign(source, selected(extras, normalizedExtras));
+  for (const key of PROFILE_DETAIL_KEYS) delete source[key];
+  Object.assign(source, profileDetailsPatch(profileDetailsInput(draft)));
   source.height =
     draft.height === "" || draft.height == null
       ? null
@@ -311,7 +316,7 @@ export function createConnectedSession({ client, requestId = makeKey }) {
     try {
       const result = await work();
       if (!current()) throw failure("authentication_superseded");
-      if (write) updatePrimaryPhoto(candidateId, result.photos[0]?.id);
+      if (write) updatePrimaryPhoto(candidateId, result.photos.find(photo => (photo.category ?? "personal") === "personal")?.id);
       return result;
     } catch (error) {
       if (loginRejected(error, generation)) {
@@ -475,8 +480,8 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       mediaRequest(() => client.getProfileMedia(id), { candidateId: id }),
     getMediaFile: (id, fileId) =>
       mediaRequest(() => client.getMediaFile(id, fileId), { candidateId: id, item: true }),
-    uploadProfileMedia: (id, kind, data) =>
-      mediaRequest(() => client.uploadProfileMedia(id, kind, data), { candidateId: id, write: true }),
+    uploadProfileMedia: (id, kind, data, metadata = {}) =>
+      mediaRequest(() => client.uploadProfileMedia(id, kind, data, metadata), { candidateId: id, write: true }),
     updateProfileMedia: (id, fileId, action) =>
       mediaRequest(() => client.updateProfileMedia(id, fileId, action), { candidateId: id, item: true, write: true }),
     // Family results live only in the focused screen. Reuse the same authority

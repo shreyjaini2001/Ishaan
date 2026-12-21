@@ -85,6 +85,7 @@ const strings = {
   widowed: ["Widowed", "विधवा / विधुर"],
   employed: ["Employed", "नौकरी"],
   business: ["Business / self-employed", "व्यवसाय / स्वरोजगार"],
+  freelance: ["Freelance", "स्वतंत्र पेशेवर"],
   studying: ["Studying", "अध्ययनरत"],
   homemaker: ["Homemaker", "गृहकार्य"],
   notWorking: ["Not currently working", "फिलहाल कार्यरत नहीं"],
@@ -455,8 +456,8 @@ const strings = {
   ],
   fixFields: ["Please complete or correct", "कृपया भरें या सुधारें"],
   photoRequired: [
-    "Choose a photo or demo portrait.",
-    "तस्वीर या डेमो चित्र चुनें।",
+    "Add a personal photo before publishing. Family photos are optional.",
+    "प्रकाशित करने से पहले अपनी तस्वीर जोड़ें। परिवार की तस्वीरें वैकल्पिक हैं।",
   ],
   required: ["Required", "आवश्यक"],
   years: ["years", "वर्ष"],

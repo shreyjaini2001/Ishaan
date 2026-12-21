@@ -6,13 +6,14 @@ import { join, resolve, dirname, basename } from "node:path";
 import { createIshaanServer } from "./http.mjs";
 import { createApiClient, IshaanApiError } from "../src/api-client.mjs";
 import { DEMO_MEMBERS } from "./store.mjs";
+import { fictionalPhoto } from "./test-fixtures/media.mjs";
 import { feetInchesToCm, normalizeAdditionalProfileFields, validateAdditionalProfileFields } from "../src/profile-fields.mjs";
 
 const expectedError = (status, code) => (error) => error instanceof IshaanApiError && error.status === status && error.code === code;
 const submission = (overrides = {}) => {
   const input = {
     name: "Fictional API Candidate", dob: "1995-03-02", gender: "female", marital: "divorced",
-    city: "Pune", workCity: "Remote / Example City", education: "B.Arch", work: "employed", height: feetInchesToCm("५", "९"), status: "active",
+    city: "Pune", workCity: "Remote / Example City", education: "B.Arch", work: "employed", height: feetInchesToCm("५", "९"), status: "paused",
     formerId: "0054", eventId: { code: "00054", eventName: "Example introduction event", year: "२०२०" },
     siblingSummary: { brothersMarried: "०", brothersUnmarried: "", sistersMarried: "२", sistersUnmarried: "१" },
     children: { status: "yes", count: "१", details: "Example optional note" },
@@ -40,6 +41,10 @@ async function fixture(t, options = {}) {
   t.after(() => api.close());
   return { api, baseUrl: await api.listen(0) };
 }
+async function publishWithPersonalPhoto(client, id) {
+  await client.uploadProfileMedia(id, "photo", fictionalPhoto(20).toString("base64"), { category: "personal" });
+  await client.updateProfile(id, { status: "active" });
+}
 
 test("real API adapter creates, retrieves and edits a normalized event form without losing meaning", async (t) => {
   const { baseUrl } = await fixture(t);
@@ -49,6 +54,7 @@ test("real API adapter creates, retrieves and edits a normalized event form with
   const replay = await client.createProfile(input, "integration-create-01");
   assert.deepEqual(created, replay);
   const id = created.profile.id;
+  await publishWithPersonalPhoto(client, id);
   await client.updateProfile(id, { company: "Example Studio" });
   const { profile, recipients } = await client.getProfile(id);
   assert.equal(profile.eventId.code, "00054");
@@ -138,6 +144,8 @@ test("HTTP event search supports Hindi queries and qualified sources without mer
   const second = await authenticatedClient(baseUrl, "+19995550362");
   const firstId = (await first.createProfile(submission(), "integration-event-source-1")).profile.id;
   const secondId = (await second.createProfile(submission({ name: "Second Fictional API Candidate", eventId: { code: "00054", eventName: "Another fictional gathering", year: "२०२१" } }), "integration-event-source-2")).profile.id;
+  await publishWithPersonalPhoto(first, firstId);
+  await publishWithPersonalPhoto(second, secondId);
   const viewer = await authenticatedClient(baseUrl, "aarav");
   const ids = async (query) => (await viewer.listProfiles({ q: query })).items.map((p) => p.id).sort();
   assert.deepEqual(await ids("00054"), [firstId, secondId].sort());
@@ -156,6 +164,7 @@ test("HTTP service restart preserves published fields, approved access and excha
     let baseUrl = await api.listen(0);
     let candidate = await authenticatedClient(baseUrl, "+19995550357");
     const { profile } = await candidate.createProfile(submission(), "integration-durable-profile");
+    await publishWithPersonalPhoto(candidate, profile.id);
     let manager = await authenticatedClient(baseUrl, "+19995550358");
     const { grant } = await manager.requestManager(profile.id, { relation: "mausi", level: "restricted" });
     await candidate.decideGrant(grant.id, { status: "approved", level: "restricted" });

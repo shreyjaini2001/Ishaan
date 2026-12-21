@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
 import { createIshaanServer } from "./http.mjs";
+import { fictionalPhoto } from "./test-fixtures/media.mjs";
 
 async function fixture(t) {
   const api = createIshaanServer({ allowDevAuth: true, seed: true });
@@ -147,6 +148,7 @@ test("connected security: approve-and-publish is candidate-only and failed decis
     assert.equal((await call(helper.token, "GET", "/api/grants")).data.items[0].status, "pending");
     assert.equal((await call(viewer.token, "GET", `/api/profiles/${id}`)).status, 404);
   }
+  assert.equal((await call(candidate.token, "POST", `/api/profiles/${id}/media`, { kind: "photo", data: fictionalPhoto(20).toString("base64") })).status, 201);
   assert.equal((await call(candidate.token, "POST", route, { status: "approved", level: "restricted", publish: true })).status, 200);
   assert.equal((await call(viewer.token, "GET", `/api/profiles/${id}`)).data.profile.status, "active");
   assert.equal((await call(helper.token, "GET", "/api/me")).data.represented[0].permissions.send, true);
