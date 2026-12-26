@@ -8,9 +8,11 @@ import { GalleryImage, galleryTr, ProfilePortrait } from "./gallery-ui";
 import { normalizePhotoCaption } from "./gallery.mjs";
 import { formatNumber } from "./display.mjs";
 import { candidateDisplayName } from "./profile-details-ui";
+import { biodataDesignTr } from "./biodata-design-i18n";
+import { BiodataDesignChoices, type BiodataTemplate } from "./biodata-design-ui";
 
-type MediaItem = { id: string; mimeType: string; size: number; uploadedAt: string; category?: "personal" | "family"; caption?: string };
-type MediaManifest = { photos: MediaItem[]; biodata: MediaItem | null };
+type MediaItem = { id: string; mimeType: string; size: number; uploadedAt: string; category?: "personal" | "family"; caption?: string; source?: "uploaded" | "generated"; template?: BiodataTemplate; language?: Language; stale?: boolean };
+type MediaManifest = { photos: MediaItem[]; biodata: MediaItem | null; biodataOptions?: { uploaded: MediaItem | null; generated: MediaItem | null } };
 type Profile = { id: string; name: string; variant?: number; status?: string; primaryDemo?: boolean };
 type MediaMode = "detail" | "owner" | "manager";
 const biodataFieldLabels = {
@@ -42,11 +44,14 @@ type MediaSession = {
   getMediaFile(candidateId: string, fileId: string): Promise<{ data: string; mimeType: string }>;
   uploadProfileMedia(candidateId: string, kind: "photo" | "biodata", data: string, metadata?: { category?: string; caption?: string }): Promise<MediaManifest>;
   updateProfileMedia(candidateId: string, fileId: string, action: "remove" | "makePrimary" | { action: "caption"; caption: string } | { action: "move"; direction: "earlier" | "later" }): Promise<MediaManifest>;
+  generateBiodata(candidateId: string, input: { template: BiodataTemplate; language: Language }): Promise<MediaManifest>;
+  selectBiodata(candidateId: string, fileId: string | null): Promise<MediaManifest>;
 };
 
 export function mediaErrorText(lang: Language, error: unknown) {
   const code = (error as { code?: unknown; message?: unknown } | null)?.code ?? (error as { message?: unknown } | null)?.message;
   if (code === "media_duplicate_category") return galleryTr(lang, "media_duplicate_category");
+  if (typeof code === "string" && biodataDesignTr(lang, code) !== code) return biodataDesignTr(lang, code);
   if (code === "validation" && (error as { fields?: string[] })?.fields?.some(field => field === "caption" || field.endsWith(".caption"))) return galleryTr(lang, "invalidCaption");
   const message = typeof code === "string" ? connectedTr(lang, code) : "";
   return message && message !== code ? message : connectedTr(lang, "mediaError");
@@ -202,6 +207,7 @@ export function ConnectedMedia({
   const t = (key: string) => connectedTr(lang, key);
   const managed = mode !== "detail";
   const owner = mode === "owner";
+  const bt = (key: string) => biodataDesignTr(lang, key);
   const candidateId = profile.id;
   const [manifest, setManifest] = useState<MediaManifest | null>(null);
   const [selection, setSelection] = useState("");
@@ -210,7 +216,12 @@ export function ConnectedMedia({
   const [captionError, setCaptionError] = useState(false);
   const [pendingPdf, setPendingPdf] = useState<{ name: string; data: string } | null>(null);
   const [consent, setConsent] = useState(false);
-  const [remove, setRemove] = useState<{ id: string; kind: "photo" | "biodata" } | null>(null);
+  const [template, setTemplate] = useState<BiodataTemplate>("classic");
+  const [documentLanguage, setDocumentLanguage] = useState<Language>(lang);
+  const [reviewId, setReviewId] = useState("");
+  const [previewedId, setPreviewedId] = useState("");
+  const [hideDownload, setHideDownload] = useState(false);
+  const [remove, setRemove] = useState<{ id: string; kind: "photo" | "biodata" | "privateBiodata"; source?: "uploaded" | "generated" } | null>(null);
   const [operation, setOperation] = useState("");
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
@@ -224,6 +235,9 @@ export function ConnectedMedia({
       currentOperation.current = null;
     };
   }, []);
+  // Interface language is independent of the PDF language, but a review consent
+  // must never carry over to a changed selection or a different review context.
+  useEffect(() => { setConsent(false); setPreviewedId(""); setReviewId(""); setPendingPdf(null); setHideDownload(false); }, [lang, scope, candidateId, mode]);
 
   const canAccess = useCallback(() => {
     if (!mounted.current) return false;
@@ -251,6 +265,7 @@ export function ConnectedMedia({
         // A timed-out write may already have been saved on the service.
         if ((name === "write" || name === "addPhoto") && (code === "timeout" || code === "network_error"))
           setNeedsRefresh(true);
+        if (code === "biodata_stale" || code === "biodata_source_changed") setNeedsRefresh(true);
         setFailure({ error });
       }
     } finally {
@@ -264,6 +279,7 @@ export function ConnectedMedia({
     if (stillCurrent()) {
       setManifest(current);
       setRemove(null);
+      setReviewId(""); setPreviewedId(""); setConsent(false); setPendingPdf(null); setHideDownload(false);
       setNeedsRefresh(false);
     }
   }), [run, session, candidateId]);
@@ -272,6 +288,8 @@ export function ConnectedMedia({
   const disabled = !!operation || needsRefresh;
   const photos = manifest?.photos ?? [];
   const pdf = manifest?.biodata;
+  const options = owner ? [manifest?.biodataOptions?.uploaded, manifest?.biodataOptions?.generated].filter((file): file is MediaItem => !!file) : [];
+  const reviewPdf = options.find(file => file.id === reviewId);
   const showGallery = managed || photos.length > 0;
   const categoryPhotos = photos.filter(photo => (photo.category ?? "personal") === category);
   const selectedPhoto = categoryPhotos.find((photo) => photo.id === selection) ?? categoryPhotos[0];
@@ -308,21 +326,49 @@ export function ConnectedMedia({
     const updated = await session.updateProfileMedia(candidateId, selectedPhoto.id, { action: "move", direction });
     if (stillCurrent()) { setManifest(updated); setNotice("photoOrderSaved"); }
   });
-  const download = (file: MediaItem) => run("download", async (stillCurrent) => {
+  const download = (file: MediaItem, forReview = false) => run("download", async (stillCurrent) => {
     const received = await session.getMediaFile(candidateId, file.id);
     if (received.mimeType !== "application/pdf") throw new Error("Unexpected file type");
     if (stillCurrent()) await saveConnectedBiodata(candidateId, received.data, stillCurrent);
+    if (forReview && stillCurrent()) setPreviewedId(file.id);
   });
   const chooseBiodata = () => run("pick", async (stillCurrent) => {
     const file = await pickConnectedBiodata();
     if (file && stillCurrent()) {
       setPendingPdf(file);
       setConsent(false);
+      setReviewId(""); setPreviewedId(""); setHideDownload(false);
     }
   });
   function discardBiodata() {
     setPendingPdf(null);
     setConsent(false);
+  }
+  function resetPdfReview() {
+    setPendingPdf(null); setConsent(false); setReviewId(""); setPreviewedId(""); setHideDownload(false);
+  }
+  function generateBiodata() {
+    if (!owner) return;
+    resetPdfReview();
+    return run("write", async (stillCurrent) => {
+      const updated = await session.generateBiodata(candidateId, { template, language: documentLanguage });
+      if (stillCurrent()) {
+        setManifest(updated);
+        setReviewId(updated.biodataOptions?.generated?.id ?? "");
+        setNotice("generatedReady");
+      }
+    });
+  }
+  function selectBiodata(file: MediaItem | null) {
+    if (!owner || (file && (!consent || previewedId !== file.id || file.stale))) return;
+    return run("write", async (stillCurrent) => {
+      const updated = await session.selectBiodata(candidateId, file?.id ?? null);
+      if (stillCurrent()) {
+        setManifest(updated);
+        resetPdfReview();
+        setNotice(file ? "selectionSaved" : "selectionHidden");
+      }
+    });
   }
   function attachBiodata() {
     if (!pendingPdf || !owner || !consent) return;
@@ -331,6 +377,7 @@ export function ConnectedMedia({
       if (stillCurrent()) {
         setManifest(updated);
         discardBiodata();
+        setReviewId(""); setPreviewedId(""); setHideDownload(false);
         setNotice("biodataAttached");
       }
     });
@@ -343,7 +390,8 @@ export function ConnectedMedia({
         setManifest(updated);
         setSelection("");
         setRemove(null);
-        setNotice("profileFileRemoved");
+        resetPdfReview();
+        setNotice(remove.kind === "privateBiodata" ? "alternativeRemoved" : "profileFileRemoved");
       }
     });
   }
@@ -364,7 +412,7 @@ export function ConnectedMedia({
         </View>
       )}
       {!!notice && (
-        <Txt accessibilityLiveRegion="polite" style={ui.label}>{t(notice)}</Txt>
+        <Txt accessibilityLiveRegion="polite" style={ui.label}>{bt(notice) === notice ? t(notice) : bt(notice)}</Txt>
       )}
       {manifest && (
         <>
@@ -437,6 +485,7 @@ export function ConnectedMedia({
             <Txt accessibilityRole="header" style={ui.h3}>{t("biodata")}</Txt>
             {pdf ? (
               <>
+                {owner && <Txt style={ui.label}>{bt("selected")} · {bt(pdf.source === "generated" ? "generated" : "uploaded")}</Txt>}
                 <Txt style={ui.small}>
                   {t("biodataUploadDate")} · {new Date(pdf.uploadedAt).toLocaleDateString(lang === "hi" ? "hi-IN" : "en-IN")}
                 </Txt>
@@ -450,10 +499,54 @@ export function ConnectedMedia({
                     </Button>
                   )}
                 </View>
+                {owner && pdf.source === "generated" && <Txt style={ui.small}>{bt(pdf.stale ? "stale" : "snapshot")}</Txt>}
               </>
-            ) : <Txt style={ui.small}>{t("noBiodataFile")}</Txt>}
+            ) : <Txt style={ui.small}>{bt("noSelected")}</Txt>}
+            {mode === "manager" && <Txt style={ui.small}>{bt("managedHelp")}</Txt>}
             {owner && (
               <>
+                {pdf && <>
+                  <Button variant="outline" disabled={disabled || !!remove} onPress={() => { resetPdfReview(); setHideDownload(true); }}>{bt("hide")}</Button>
+                  {hideDownload && <View style={{ gap: 9, borderRadius: 12, padding: 14, backgroundColor: C.soft }}>
+                    <Txt>{bt("hideHelp")}</Txt>
+                    <View style={ui.wrap}>
+                      <Button disabled={disabled || !!remove} onPress={() => selectBiodata(null)}>{bt("confirmHide")}</Button>
+                      <Button variant="outline" disabled={disabled} onPress={() => setHideDownload(false)}>{t("cancel")}</Button>
+                    </View>
+                  </View>}
+                </>}
+                <View style={ui.divider} />
+                <Txt accessibilityRole="header" style={ui.h3}>{bt("designTitle")}</Txt>
+                <Txt style={ui.small}>{bt("designHelp")}</Txt>
+                <Txt style={ui.small}>{bt("savedDetails")}</Txt>
+                <BiodataDesignChoices lang={lang} value={template} disabled={disabled || !!remove} onChange={value => { resetPdfReview(); setTemplate(value); }} />
+                <Txt style={ui.label}>{bt("documentLanguage")}</Txt>
+                <View style={ui.wrap}>{(["en", "hi"] as const).map(language => <Pill key={language} active={documentLanguage === language} onPress={disabled || remove ? undefined : () => { resetPdfReview(); setDocumentLanguage(language); }}>{bt(language)}</Pill>)}</View>
+                <Txt style={ui.small}>{bt("languageHelp")}</Txt>
+                <Button icon="file" disabled={disabled || !!remove} onPress={generateBiodata}>{bt("generate")}</Button>
+                {!!options.length && <>
+                  <View style={ui.divider} />
+                  <Txt accessibilityRole="header" style={ui.h3}>{bt("available")}</Txt>
+                  <Txt style={ui.small}>{bt("optionsHelp")}</Txt>
+                  {options.map(file => <View key={file.id} style={{ gap: 9, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: file.id === reviewId ? C.accent : C.line, backgroundColor: C.white }}>
+                    <Txt style={ui.h3}>{bt(file.source === "generated" ? "generated" : "uploaded")}</Txt>
+                    <Txt style={ui.label}>{bt(file.id === pdf?.id ? "selected" : "privateDraft")}</Txt>
+                    {file.source === "generated" && <Txt style={ui.small}>{bt(file.template ?? "classic")} · {bt(file.language ?? "en")}</Txt>}
+                    <Txt style={ui.small}>{new Date(file.uploadedAt).toLocaleDateString(lang === "hi" ? "hi-IN" : "en-IN")}</Txt>
+                    {file.stale && <Txt style={{ color: C.error }}>{bt("stale")}</Txt>}
+                    <Button variant="outline" disabled={disabled || !!remove} onPress={() => { resetPdfReview(); setReviewId(file.id); }}>{bt("reviewOption")}</Button>
+                    {file.id !== pdf?.id && <Button variant="soft" disabled={disabled || !!remove} onPress={() => { resetPdfReview(); setRemove({ id: file.id, kind: "privateBiodata", source: file.source }); }}>{bt("removeAlternative")}</Button>}
+                    {reviewPdf?.id === file.id && <>
+                      <Txt style={ui.small}>{bt("reviewFirst")}</Txt>
+                      <Button variant="outline" icon="download" disabled={disabled || !!remove} onPress={() => download(file, true)}>{bt("preview")}</Button>
+                      {file.id !== pdf?.id && !file.stale && previewedId === file.id && <>
+                        <Check label={bt("reviewed")} value={consent} onChange={(value: boolean) => { if (!disabled && previewedId === file.id) setConsent(value); }} />
+                        <Button disabled={disabled || !!remove || !consent || previewedId !== file.id} onPress={() => selectBiodata(file)}>{bt("select")}</Button>
+                      </>}
+                    </>}
+                  </View>)}
+                </>}
+                <View style={ui.divider} />
                 <Button variant="outline" disabled={disabled || !!remove} onPress={chooseBiodata}>
                   {t(pdf ? "chooseReplacementBiodata" : "chooseBiodataAttachment")}
                 </Button>
@@ -482,7 +575,9 @@ export function ConnectedMedia({
           {remove && (
             <View style={{ gap: 9, borderRadius: 12, padding: 14, backgroundColor: C.soft }}>
               <Txt accessibilityRole="alert" style={ui.label}>
-                {t(remove.kind === "photo" ? "confirmRemovePhoto" : "confirmRemoveBiodata")}
+                {remove.kind === "privateBiodata"
+                  ? `${bt(remove.source === "generated" ? "generated" : "uploaded")} · ${bt("confirmRemoveAlternative")}`
+                  : t(remove.kind === "photo" ? "confirmRemovePhoto" : "confirmRemoveBiodata")}
               </Txt>
               <View style={ui.wrap}>
                 <Button disabled={disabled} onPress={removeFile}>

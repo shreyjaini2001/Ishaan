@@ -14,6 +14,7 @@ import { safeProfileExtras } from "../src/profile-extras.mjs";
 import { safeProfileDetails } from "../src/profile-details.mjs";
 import { mediaMetadata } from "./profile-media.mjs";
 import { normalizePhotoCaption } from "../src/gallery.mjs";
+import { BiodataDocuments, migrateBiodataDocuments } from "./biodata-documents.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (value) => JSON.parse(value);
@@ -21,7 +22,7 @@ const SESSION_MS = 24 * 60 * 60 * 1000;
 const OTP_MS = 5 * 60 * 1000;
 const RATE_MS = 15 * 60 * 1000;
 const MAX_PROFILE_PHOTOS = 5;
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 export const DEMO_MEMBERS = ["aarav", "ananya", "kavya", "rhea", "nisha", "dev", "mihir", "suresh", "rekha", "neeta"].map((id, i) => ({ id, phone: `+199955501${String(i + 1).padStart(2, "0")}` }));
 
 /** Durable development service. Never expose this development authentication adapter publicly. */
@@ -40,6 +41,7 @@ export class IshaanStore {
     this.family = new FamilyStore(this);
     this.notifications = new NotificationStore(this);
     this.replies = new RepliesStore(this);
+    this.biodata = new BiodataDocuments(this);
   }
 
   migrate() {
@@ -126,6 +128,7 @@ export class IshaanStore {
         CREATE UNIQUE INDEX one_biodata_per_profile ON profile_media(candidate_id) WHERE kind='biodata';
         PRAGMA user_version = 9;
       `);
+      if (version < 10) migrateBiodataDocuments(this);
     });
   }
 
@@ -327,29 +330,33 @@ export class IshaanStore {
     const personal = this.db.prepare("SELECT 1 AS present FROM profile_media WHERE candidate_id=? AND kind='photo' AND category='personal' AND id<>? LIMIT 1").get(candidateId, excludingFileId);
     if (!personal) fail(409, "personal_photo_required", ["personalPhoto"]);
   }
-  mediaManifest(candidateId) {
+  mediaManifest(candidateId, actorId) {
     const rows = this.db.prepare(`
       SELECT id,kind,mime_type AS mimeType,length(content) AS size,uploaded_at AS uploadedAt,category,caption
-      FROM profile_media WHERE candidate_id=? ORDER BY CASE WHEN category='personal' THEN 0 ELSE 1 END,position,id
+      FROM profile_media WHERE candidate_id=? AND kind='photo' ORDER BY CASE WHEN category='personal' THEN 0 ELSE 1 END,position,id
     `).all(candidateId);
     const manifest = { photos: [], biodata: null };
     for (const { kind, ...metadata } of rows) {
       metadata.uploadedAt = new Date(metadata.uploadedAt).toISOString();
       if (kind === "photo") manifest.photos.push(metadata);
-      else { const { category, caption, ...biodata } = metadata; manifest.biodata = biodata; }
     }
-    return manifest;
+    return { ...manifest, ...this.biodata.manifest(candidateId, actorId) };
   }
   listMedia(token, candidateId) {
     return this.transaction(() => {
-      this.visibleProfile(this.authenticate(token), candidateId);
-      return this.mediaManifest(candidateId);
+      const actorId = this.authenticate(token);
+      this.visibleProfile(actorId, candidateId);
+      return this.mediaManifest(candidateId, actorId);
     }, { readOnly: true });
   }
   getMedia(token, candidateId, fileId) {
     const row = this.transaction(() => {
-      this.visibleProfile(this.authenticate(token), candidateId);
-      return this.db.prepare("SELECT mime_type AS mimeType, content FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
+      const actorId = this.authenticate(token);
+      this.visibleProfile(actorId, candidateId);
+      const media = this.db.prepare("SELECT kind,mime_type AS mimeType, content FROM profile_media WHERE id=? AND candidate_id=?").get(fileId, candidateId);
+      if (media?.kind === "photo") return media;
+      if (!this.biodata.canRead(candidateId, actorId, fileId)) fail(404, "not_found");
+      return media ?? this.db.prepare("SELECT 'application/pdf' AS mimeType,content FROM biodata_documents WHERE id=? AND candidate_id=?").get(fileId, candidateId);
     }, { readOnly: true });
     if (!row) fail(404, "not_found");
     const { content, mimeType } = row;
@@ -358,12 +365,14 @@ export class IshaanStore {
   storeMedia(token, candidateId, kind, content, input = {}) {
     const { category, caption } = mediaMetadata(kind, input);
     return this.transaction(() => {
-      this.authorizeMediaEdit(this.authenticate(token), candidateId, kind);
+      const actorId = this.authenticate(token);
+      this.authorizeMediaEdit(actorId, candidateId, kind);
       const fingerprint = digest(content);
-      const duplicate = this.db.prepare("SELECT category FROM profile_media WHERE candidate_id=? AND kind=? AND fingerprint=?").get(candidateId, kind, fingerprint);
+      const duplicate = this.db.prepare("SELECT id,category FROM profile_media WHERE candidate_id=? AND kind=? AND fingerprint=?").get(candidateId, kind, fingerprint);
       if (duplicate) {
         if (kind === "photo" && duplicate.category !== category) fail(409, "media_duplicate_category");
-        return this.mediaManifest(candidateId);
+        if (kind === "biodata") this.biodata.selectUploaded(candidateId, duplicate.id);
+        return this.mediaManifest(candidateId, actorId);
       }
       let position = 0;
       if (kind === "photo") {
@@ -374,11 +383,13 @@ export class IshaanStore {
         this.db.prepare("DELETE FROM profile_media WHERE candidate_id=? AND kind='biodata'").run(candidateId);
       }
       const mimeType = kind === "photo" ? "image/jpeg" : "application/pdf";
+      const id = randomUUID();
       this.db.prepare(`
         INSERT INTO profile_media(id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at,category,caption)
         VALUES (?,?,?,?,?,?,?,?,?,?)
-      `).run(randomUUID(), candidateId, kind, position, mimeType, content, fingerprint, this.now(), category, caption);
-      return this.mediaManifest(candidateId);
+      `).run(id, candidateId, kind, position, mimeType, content, fingerprint, this.now(), category, caption);
+      if (kind === "biodata") this.biodata.selectUploaded(candidateId, id);
+      return this.mediaManifest(candidateId, actorId);
     });
   }
   changeMedia(token, candidateId, fileId, input) {
@@ -391,6 +402,7 @@ export class IshaanStore {
       try { caption = normalizePhotoCaption(input.caption); } catch { fail(400, "validation", ["caption"]); }
     }
     if (action === "move") direction = oneOf(input.direction, ["earlier", "later"], "direction");
+    if (this.db.prepare("SELECT 1 FROM biodata_documents WHERE id=? AND candidate_id=?").get(fileId, candidateId)) return this.biodata.remove(token, candidateId, fileId, input);
     return this.transaction(() => {
       const actorId = this.authenticate(token);
       this.authorizeMediaEdit(actorId, candidateId);
@@ -415,7 +427,7 @@ export class IshaanStore {
         const reorder = this.db.prepare("UPDATE profile_media SET position=? WHERE id=?");
         photoIds.forEach((id, position) => reorder.run(position, id));
       }
-      return this.mediaManifest(candidateId);
+      return this.mediaManifest(candidateId, actorId);
     });
   }
   participant(state, accountId, candidateId) {

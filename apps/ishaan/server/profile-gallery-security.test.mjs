@@ -158,7 +158,7 @@ test("a grant revoked after image authorization cannot commit after asynchronous
   const result = await call(manager.token, "POST", mediaPath, photo());
   assert.equal(result.status, 403, JSON.stringify(result.body));
   assert.equal(checks, 2);
-  assert.deepEqual((await call(owner.token, "GET", mediaPath)).body, { photos: [], biodata: null });
+  assert.deepEqual((await call(owner.token, "GET", mediaPath)).body, { photos: [], biodata: null, biodataOptions: { uploaded: null, generated: null } });
 });
 
 test("a session expiring during a caption request cannot change metadata", async t => {

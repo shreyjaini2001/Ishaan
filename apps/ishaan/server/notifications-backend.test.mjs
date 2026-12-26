@@ -136,7 +136,7 @@ test("schema four migration preserves old interests and response attribution, an
     const aarav = login(store, "aarav").token, ananya = login(store, "ananya").token;
     const sent = store.send("aarav", ping("notification_migrate"));
     store.db.prepare("INSERT INTO ping_responses VALUES (?,?)").run(sent.ping.id, JSON.stringify({ pingId: sent.ping.id, actorId: "ananya", response: "later", createdAt: "2026-12-19T00:00:00.000Z" }));
-    store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; PRAGMA user_version=4;");
+    store.db.exec("DROP TABLE biodata_publications; DROP TABLE biodata_documents; DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; PRAGMA user_version=4;");
     store.close();
     store = new IshaanStore({ dbPath, allowDevAuth: true });
     assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

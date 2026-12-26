@@ -121,6 +121,7 @@ test("schema eight gallery migration preserves every file byte and identifier an
     const original = store.listMedia(token, "ISH-1001");
     const files = [...original.photos, original.biodata].map(item => ({ id: item.id, file: store.getMedia(token, "ISH-1001", item.id), uploadedAt: item.uploadedAt }));
     store.db.exec(`
+      DROP TABLE biodata_publications; DROP TABLE biodata_documents;
       CREATE TABLE profile_media_v8 AS SELECT id,candidate_id,kind,position,mime_type,content,fingerprint,uploaded_at FROM profile_media;
       DROP TABLE profile_media;
       ALTER TABLE profile_media_v8 RENAME TO profile_media;

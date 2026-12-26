@@ -181,7 +181,7 @@ test("schema-four upgrade retains immutable audiences and account-specific recei
     const tokens = Object.fromEntries(["aarav", "ananya", "suresh", "neeta"].map(id => [id, login(store, id).token]));
     const sent = store.send("suresh", input("security_migrated_audience", "neeta")).ping;
     store.db.prepare("INSERT INTO ping_responses VALUES (?,?)").run(sent.id, JSON.stringify({ pingId: sent.id, actorId: "neeta", response: "later", createdAt: "2026-12-19T00:00:00.000Z" }));
-    store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; PRAGMA user_version=4;");
+    store.db.exec("DROP TABLE biodata_publications; DROP TABLE biodata_documents; DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; PRAGMA user_version=4;");
     store.close();
     store = new IshaanStore({ dbPath, allowDevAuth: true });
     assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

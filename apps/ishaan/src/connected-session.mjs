@@ -484,6 +484,10 @@ export function createConnectedSession({ client, requestId = makeKey }) {
       mediaRequest(() => client.uploadProfileMedia(id, kind, data, metadata), { candidateId: id, write: true }),
     updateProfileMedia: (id, fileId, action) =>
       mediaRequest(() => client.updateProfileMedia(id, fileId, action), { candidateId: id, item: true, write: true }),
+    generateBiodata: (id, input) =>
+      mediaRequest(() => client.generateBiodata(id, input), { candidateId: id, write: true }),
+    selectBiodata: (id, fileId) =>
+      mediaRequest(() => client.selectBiodata(id, fileId), { candidateId: id, item: fileId !== null, write: true }),
     // Family results live only in the focused screen. Reuse the same authority
     // boundary as private media so a late result cannot cross login/revocation.
     listFamilyPeople: (query = {}) => mediaRequest(() => client.listFamilyPeople(query)),

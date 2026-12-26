@@ -137,7 +137,7 @@ test("schema seven migration preserves existing catalogue roles, profiles and pr
     store.catalogue.setReviewer("aarav", true);
     const account = store.me("aarav").account, profile = store.getProfile("aarav", "ISH-1001").profile;
     const introduction = store.send("aarav", { fromCandidateId: "ISH-1001", toCandidateId: "ISH-1002", recipientId: "ananya", templateId: "interest", requestId: "support-migration-ping" });
-    store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; PRAGMA user_version=7;");
+    store.db.exec("DROP TABLE biodata_publications; DROP TABLE biodata_documents; DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; PRAGMA user_version=7;");
     store.close(); store = null;
     store = new IshaanStore({ dbPath, allowDevAuth: true });
     assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);

@@ -141,7 +141,7 @@ test("schema five migration preserves introductions and persists replies, receip
     const token = login(store, "aarav"), recipient = login(store, "ananya");
     const anchor = store.send("aarav", { fromCandidateId: from, toCandidateId: to, recipientId: "ananya", templateId: "interest" }, "reply_migration_anchor").ping;
     store.respond("ananya", anchor.id, { response: "interested" });
-    store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; PRAGMA user_version=5;");
+    store.db.exec("DROP TABLE biodata_publications; DROP TABLE biodata_documents; DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; PRAGMA user_version=5;");
     store.close(); store = new IshaanStore({ dbPath, allowDevAuth: true });
     assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
     const message = store.replies.send(token, anchor.id, { fromCandidateId: from, body: "Stored reply." }, "reply_migration_message").message;

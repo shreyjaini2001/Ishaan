@@ -63,7 +63,9 @@ test("media reads follow current profile visibility, scoped IDs and bearer sessi
   assert.equal(descriptor.caption, "");
   assert.equal(descriptor.mimeType, "image/jpeg");
   assert.equal(new Date(descriptor.uploadedAt).toISOString(), descriptor.uploadedAt);
-  assert.deepEqual(await call(200, member, "GET", route()), manifest);
+  const { biodataOptions, ...sharedManifest } = manifest;
+  assert.deepEqual(biodataOptions, { uploaded: null, generated: null });
+  assert.deepEqual(await call(200, member, "GET", route()), sharedManifest);
   const body = await request(200, member, "GET", file);
   assert.equal(body.headers.get("cache-control"), "no-store");
   assert.equal(body.headers.get("x-content-type-options"), "nosniff");
@@ -110,7 +112,10 @@ test("media writes honor current role, and candidate controls sharing the origin
   await call(403, manager, "POST", route(), photo(130));
   await call(403, manager, "PATCH", `${route()}/${gallery.photos[0].id}`, { action: "remove" });
   await call(200, manager, "GET", file);
-  assert.deepEqual(await call(200, owner, "GET", route()), gallery);
+  const { biodataOptions, ...sharedManifest } = await call(200, owner, "GET", route());
+  assert.deepEqual(biodataOptions, { uploaded: first.biodata, generated: null });
+  assert.equal(gallery.biodataOptions, undefined);
+  assert.deepEqual(sharedManifest, gallery);
 });
 
 test("the gallery is ordered, bounded and durable, and replaced originals have no download route", async (t) => {
@@ -164,14 +169,14 @@ test("schema two migrates with existing profiles, grants and bookmarks", async (
     current = await setup(t, { dbPath });
     const owner = await current.login("aarav");
     await current.call(200, owner, "POST", "/api/saved/ISH-1002", { saved: true });
-    current.api.store.db.exec("DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
+    current.api.store.db.exec("DROP TABLE biodata_publications; DROP TABLE biodata_documents; DROP TABLE support_requests; DROP TABLE matchmaker_role_audit; DROP TABLE matchmaker_grants; DROP TABLE catalogue_decisions; DROP TABLE catalogue_submissions; DROP TABLE catalogue_reviewer_audit; DROP TABLE catalogue_reviewers; DROP TABLE parivaar_labels; DROP TABLE parivaar_entries; DROP TABLE ping_replies; DROP TABLE reply_threads; DROP TABLE notification_reads; DROP TABLE family_history; DROP TABLE family_confirmations; DROP TABLE family_relationships; DROP TABLE family_people; DROP TABLE profile_media; PRAGMA user_version=2;");
     await current.close();
     current = await setup(t, { dbPath, seed: false });
     assert.equal(current.api.store.db.prepare("PRAGMA user_version").get().user_version, SCHEMA_VERSION);
     assert.equal((await current.call(200, owner, "GET", "/api/me")).represented[0].profile.id, "ISH-1001");
     assert.ok((await current.call(200, owner, "GET", "/api/grants")).items.some(({ id, status }) => id === "g1" && status === "approved"));
     assert.equal((await current.call(200, owner, "GET", "/api/saved")).items[0].id, "ISH-1002");
-    assert.deepEqual(await current.call(200, owner, "GET", route()), { photos: [], biodata: null });
+    assert.deepEqual(await current.call(200, owner, "GET", route()), { photos: [], biodata: null, biodataOptions: { uploaded: null, generated: null } });
     await current.call(201, owner, "POST", route(), photo());
   } finally {
     await current?.close();
@@ -277,7 +282,7 @@ test("an upload rechecks the manager grant after receiving the body", async (t) 
     await call(200, owner, "POST", "/api/grants/g1/decision", { status: "revoked", level: "full" });
     incoming.end(body.at(-1));
     assert.equal(await response, 403);
-    assert.deepEqual(await call(200, owner, "GET", route()), { photos: [], biodata: null });
+    assert.deepEqual(await call(200, owner, "GET", route()), { photos: [], biodata: null, biodataOptions: { uploaded: null, generated: null } });
   } finally {
     incoming.destroy();
     await response.catch(() => {});

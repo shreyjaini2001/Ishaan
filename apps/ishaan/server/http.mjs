@@ -187,6 +187,16 @@ export function createIshaanServer({ dbPath = ":memory:", allowDevAuth = false, 
         });
         return;
       }
+      const biodata = path.match(/^\/api\/profiles\/([^/]+)\/biodata\/(generate|select)$/);
+      if (biodata && method === "POST") {
+        object(query, []);
+        const [, candidateId, action] = biodata;
+        store.authorizeMediaEdit(actorId, candidateId, "biodata");
+        const input = await readJson(request);
+        const result = action === "generate" ? await store.biodata.generate(token, candidateId, input) : store.biodata.select(token, candidateId, input);
+        if (!response.destroyed) json(action === "generate" ? 201 : 200, result);
+        return;
+      }
       const media = path.match(/^\/api\/profiles\/([^/]+)\/media(?:\/([^/]+))?$/);
       if (media) {
         const [, candidateId, fileId] = media;

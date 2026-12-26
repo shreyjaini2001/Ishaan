@@ -210,6 +210,14 @@ export function createApiClient({
         method: "PATCH",
         body: typeof action === "string" ? { action } : action,
       }),
+    generateBiodata: (id, { template, language }) =>
+      request(`/profiles/${key(id)}/biodata/generate`, {
+        method: "POST", body: { template, language },
+      }),
+    selectBiodata: (id, fileId) =>
+      request(`/profiles/${key(id)}/biodata/select`, {
+        method: "POST", body: { fileId },
+      }),
     listFamilyPeople: (query = {}) => request(`/family/people?${queryString(query)}`),
     getFamilyPerson: (id, query = {}) =>
       request(`/family/people/${key(id)}?${queryString(query)}`),
